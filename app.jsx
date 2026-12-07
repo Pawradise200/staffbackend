@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-07b';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-07c';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -1606,7 +1606,9 @@ function MgrOps({ month, mgrData }) {
     return pwApi('saveOps', {
       month, hotelRevenue: team.hotelRevenue, academyRevenue: acadTotal,
       trial: acad.trial || 0, s1: acad.s1 || 0, s2: acad.s2 || 0, combo: acad.combo || 0, monthlyFee: acad.monthlyFee || 0,
-      newStudents: (team.s1New||0)+(team.s2New||0)+(team.comboNew||0), renewals: team.renewals,
+      // [2026-12-07] 新生數量＝全店新生（包括直接報名）；學費收入入數時自動 +1，呢度可人手更正。
+      //   舊寫法用 team.s1New 等（team 冇呢啲欄）→ 每次儲存都會將新生數量覆寫成 0。
+      newStudents: team.newStudents || 0, renewals: team.renewals,
       s1New: team.s1New || 0, s2New: team.s2New || 0, comboNew: team.comboNew || 0,
       pickup: team.pickup || 0, groomBasic: team.groomBasic || 0, groomStar: team.groomStar || 0,
       packageRevenue: team.packageRevenue || 0, packages: team.packages, other: team.other || 0,
@@ -1662,7 +1664,9 @@ function MgrOps({ month, mgrData }) {
           <Stepper value={team.renewals} suffix="個" hint="$900／個 · 按職級固定分母分" onChange={(v) => set('renewals', v)} /></div>
         <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>酒店轉介成功報讀學院</label>
           <Stepper value={team.hotelReferrals || 0} suffix="隻" hint="$180／隻入酒店轉介池 ÷ 編制 3 · 按轉化計,派券唔計" onChange={(v) => set('hotelReferrals', v)} /></div>
-        <div className="pwd-mgr-storerow" style={{ marginTop: 12 }}><span>學院新生總數(各員工「KPI 評核」自動加總)</span><b>{Object.values(mgrData.allSales || {}).reduce((a, s) => a + (s.s1New || 0) + (s.s2New || 0) + (s.comboNew || 0), 0)} 隻</b></div>
+        <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>學院新生總數（全店，包括直接報名）</label>
+          <Stepper value={team.newStudents || 0} suffix="隻" hint="學費收入入數時自動計算，可人手更正" onChange={(v) => set('newStudents', v)} /></div>
+        <div className="pwd-mgr-storerow" style={{ marginTop: 12 }}><span>有銷售佣金的新生（各員工「KPI 評核」加總）</span><b>{Object.values(mgrData.allSales || {}).reduce((a, s) => a + (s.s1New || 0) + (s.s2New || 0) + (s.comboNew || 0), 0)} 隻</b></div>
       </div>
 
       <div className="pwd-card pwd-block">

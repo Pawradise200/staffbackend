@@ -12,7 +12,7 @@ const {
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-07b'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-07c'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = ''; // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -2929,309 +2929,144 @@ function MoneyField({
     className: "pwd-money-note"
   }, note));
 }
-function MgrOps({
-  month,
-  mgrData
-}) {
-  const [team, setTeam] = useState(() => ({
-    ...mgrData.team,
-    academyItems: {
-      ...mgrData.team.academyItems
-    }
-  }));
-  const set = (k, v) => setTeam(t => ({
-    ...t,
-    [k]: v
-  }));
-  const ACAD = [{
-    key: 'trial',
-    label: '試堂'
-  }, {
-    key: 's1',
-    label: 'S1'
-  }, {
-    key: 's2',
-    label: 'S2'
-  }, {
-    key: 'combo',
-    label: 'S1+S2'
-  }, {
-    key: 'monthlyFee',
-    label: '月費'
-  }];
-  const acad = team.academyItems || {
-    trial: 0,
-    s1: 0,
-    s2: 0,
-    combo: 0,
-    monthlyFee: 0
-  };
-  const setAcad = (key, val) => {
-    const next = {
-      ...acad,
-      [key]: val
+function MgrOps({ month, mgrData }) {
+    const [team, setTeam] = useState(() => ({ ...mgrData.team, academyItems: { ...mgrData.team.academyItems } }));
+    const set = (k, v) => setTeam(t => ({ ...t, [k]: v }));
+    const ACAD = [
+        { key: 'trial', label: '試堂' }, { key: 's1', label: 'S1' }, { key: 's2', label: 'S2' },
+        { key: 'combo', label: 'S1+S2' }, { key: 'monthlyFee', label: '月費' },
+    ];
+    const acad = team.academyItems || { trial: 0, s1: 0, s2: 0, combo: 0, monthlyFee: 0 };
+    const setAcad = (key, val) => {
+        const next = { ...acad, [key]: val };
+        const sum = ACAD.reduce((a, it) => a + (next[it.key] || 0), 0);
+        setTeam(t => ({ ...t, academyItems: next, academyRevenue: sum }));
     };
-    const sum = ACAD.reduce((a, it) => a + (next[it.key] || 0), 0);
-    setTeam(t => ({
-      ...t,
-      academyItems: next,
-      academyRevenue: sum
-    }));
-  };
-  const acadTotal = ACAD.reduce((a, it) => a + (acad[it.key] || 0), 0);
-  // 舊生續報池按學院職級分(資深=owner不抽池,故排除 manager);冇職級資料時 fallback 平分
-  const poolStaff = mgrData.staffList.filter(s => s.role !== 'manager' && s.role !== 'frontdesk' && s.role !== 'marketing' && s.dept !== 'academy');
-  const acadWeightTotal = ACAD_WEIGHT_TOTAL; // 固定分母 5,預留未填份額
-  const teamForCalc = {
-    ...team,
-    academyRevenue: acadTotal,
-    acadWeightTotal,
-    headcount: poolStaff.length || HEADCOUNT
-  };
-  const storeRev = storeRevenueOf(teamForCalc);
-  // owner 行唔係員工,唔可以入預覽總額(dept 空白會被當酒店部食一份池,8/25 開 owner 帳戶起嘅幽靈數)
-  const previewTotal = mgrData.staffList.filter(s => s.role !== 'owner').reduce((a, s) => {
-    const k = mgrData.allKpi[s.id] || {
-      kpiFail: [],
-      lateLeave: 0
-    };
-    const att = mgrData.allAttendance && mgrData.allAttendance[s.id] != null ? mgrData.allAttendance[s.id] : 0;
-    // 個人新生數(allSales)＋會籍獎金要入埋,先同員工個人頁/月結引擎一條數(2026-09-02 修,同 OwnerCommissionTable)
-    const sales = mgrData.allSales && mgrData.allSales[s.id] || {};
-    const {
-      kpi
-    } = fullResult({
-      ...s,
-      ...sales,
-      attendance: att,
-      kpiFail: k.kpiFail,
-      lateLeave: k.lateLeave
-    }, teamForCalc);
-    return a + kpi.actualTotal + clubBonusFor(s, mgrData.allNoms, team.monthKey || '') * kpi.ratio;
-  }, 0);
-  // [2026-11-06 Erica 定] 按 CRM 收入記錄重新計算（每月 1、3、15 號系統亦會自動計）
-  const [autoBusy, setAutoBusy] = useState(false);
-  const [autoMsg, setAutoMsg] = useState('');
-  async function autoFill() {
-    if (!window.confirm('按收入記錄重新計算 ' + month + ' 的業績？\n酒店、學院、接送、美容、套票及其他金額將被覆寫；新生數、舊生續報、酒店轉介及狗狗走失保持不變。')) return;
-    setAutoBusy(true);
-    setAutoMsg('');
-    try {
-      const r = await pwApi('opsAutoFill', {
-        month
-      });
-      if (!r || r.ok === false) {
-        setAutoMsg(r && r.error || '計算失敗');
-      } else {
-        const x = r.result;
-        setTeam(t => ({
-          ...t,
-          hotelRevenue: x.hotelRevenue,
-          academyRevenue: x.academyRevenue,
-          academyItems: {
-            trial: x.trial,
-            s1: x.s1,
-            s2: x.s2,
-            combo: x.combo,
-            monthlyFee: x.monthlyFee
-          },
-          pickup: x.pickup,
-          groomBasic: x.groomBasic,
-          groomStar: x.groomStar,
-          packageRevenue: x.packageRevenue,
-          packages: x.packages,
-          other: x.other
-        }));
-        const others = Object.keys(x.otherSvcs || {});
-        setAutoMsg('✓ 已按 ' + x.rows + ' 筆收入記錄計算並儲存。' + (others.length ? '未能分類而計入「G. 其他」：' + others.join('、') + '。' : ''));
-      }
-    } catch (e) {
-      setAutoMsg('網絡錯誤：' + (e.message || e));
+    const acadTotal = ACAD.reduce((a, it) => a + (acad[it.key] || 0), 0);
+    // 舊生續報池按學院職級分(資深=owner不抽池,故排除 manager);冇職級資料時 fallback 平分
+    const poolStaff = mgrData.staffList.filter(s => s.role !== 'manager' && s.role !== 'frontdesk' && s.role !== 'marketing' && s.dept !== 'academy');
+    const acadWeightTotal = ACAD_WEIGHT_TOTAL; // 固定分母 5,預留未填份額
+    const teamForCalc = { ...team, academyRevenue: acadTotal, acadWeightTotal, headcount: poolStaff.length || HEADCOUNT };
+    const storeRev = storeRevenueOf(teamForCalc);
+    // owner 行唔係員工,唔可以入預覽總額(dept 空白會被當酒店部食一份池,8/25 開 owner 帳戶起嘅幽靈數)
+    const previewTotal = mgrData.staffList.filter(s => s.role !== 'owner').reduce((a, s) => {
+        const k = mgrData.allKpi[s.id] || { kpiFail: [], lateLeave: 0 };
+        const att = (mgrData.allAttendance && mgrData.allAttendance[s.id] != null) ? mgrData.allAttendance[s.id] : 0;
+        // 個人新生數(allSales)＋會籍獎金要入埋,先同員工個人頁/月結引擎一條數(2026-09-02 修,同 OwnerCommissionTable)
+        const sales = (mgrData.allSales && mgrData.allSales[s.id]) || {};
+        const { kpi } = fullResult({ ...s, ...sales, attendance: att, kpiFail: k.kpiFail, lateLeave: k.lateLeave }, teamForCalc);
+        return a + kpi.actualTotal + clubBonusFor(s, mgrData.allNoms, team.monthKey || '') * kpi.ratio;
+    }, 0);
+    // [2026-11-06 Erica 定] 按 CRM 收入記錄重新計算（每月 1、3、15 號系統亦會自動計）
+    const [autoBusy, setAutoBusy] = useState(false);
+    const [autoMsg, setAutoMsg] = useState('');
+    async function autoFill() {
+        if (!window.confirm('按收入記錄重新計算 ' + month + ' 的業績？\n酒店、學院、接送、美容、套票及其他金額將被覆寫；新生數、舊生續報、酒店轉介及狗狗走失保持不變。'))
+            return;
+        setAutoBusy(true);
+        setAutoMsg('');
+        try {
+            const r = await pwApi('opsAutoFill', { month });
+            if (!r || r.ok === false) {
+                setAutoMsg((r && r.error) || '計算失敗');
+            }
+            else {
+                const x = r.result;
+                setTeam(t => ({ ...t, hotelRevenue: x.hotelRevenue, academyRevenue: x.academyRevenue,
+                    academyItems: { trial: x.trial, s1: x.s1, s2: x.s2, combo: x.combo, monthlyFee: x.monthlyFee },
+                    pickup: x.pickup, groomBasic: x.groomBasic, groomStar: x.groomStar,
+                    packageRevenue: x.packageRevenue, packages: x.packages, other: x.other }));
+                const others = Object.keys(x.otherSvcs || {});
+                setAutoMsg('✓ 已按 ' + x.rows + ' 筆收入記錄計算並儲存。' + (others.length ? '未能分類而計入「G. 其他」：' + others.join('、') + '。' : ''));
+            }
+        }
+        catch (e) {
+            setAutoMsg('網絡錯誤：' + (e.message || e));
+        }
+        setAutoBusy(false);
     }
-    setAutoBusy(false);
-  }
-  function save() {
-    return pwApi('saveOps', {
-      month,
-      hotelRevenue: team.hotelRevenue,
-      academyRevenue: acadTotal,
-      trial: acad.trial || 0,
-      s1: acad.s1 || 0,
-      s2: acad.s2 || 0,
-      combo: acad.combo || 0,
-      monthlyFee: acad.monthlyFee || 0,
-      newStudents: (team.s1New || 0) + (team.s2New || 0) + (team.comboNew || 0),
-      renewals: team.renewals,
-      s1New: team.s1New || 0,
-      s2New: team.s2New || 0,
-      comboNew: team.comboNew || 0,
-      pickup: team.pickup || 0,
-      groomBasic: team.groomBasic || 0,
-      groomStar: team.groomStar || 0,
-      packageRevenue: team.packageRevenue || 0,
-      packages: team.packages,
-      other: team.other || 0,
-      dogEscape: team.dogEscape ? 'true' : 'false',
-      hotelReferrals: team.hotelReferrals || 0
-    });
-  }
-  return /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-stack"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-block"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "\uD83D\uDCCA \u6309\u6536\u5165\u8A18\u9304\u81EA\u52D5\u8A08\u7B97"), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint"
-  }, "\u7CFB\u7D71\u6BCF\u6708 1 \u65E5\u53CA 3 \u65E5\u81EA\u52D5\u8A08\u7B97\u4E0A\u6708\u696D\u7E3E\uFF0C15 \u65E5\u8A08\u7B97\u7576\u6708\u81F3\u4ECA\u9032\u5EA6\u3002\u7528\u5957\u7968\u4ED8\u6B3E\u7684\u91D1\u984D\u4EA6\u8A08\u5165\u5404\u9805\u696D\u7E3E\uFF1B\u53D6\u6D88\u53CA\u9000\u6B3E\u81EA\u52D5\u6263\u6E1B\u3002\u65B0\u751F\u6578\u3001\u820A\u751F\u7E8C\u5831\u3001\u9152\u5E97\u8F49\u4ECB\u53CA\u72D7\u72D7\u8D70\u5931\u4ECD\u9808\u5E97\u9577\u586B\u5BEB\u3002\u5E97\u9577\u53EA\u9808\u78BA\u4FDD\u6536\u5165\u8A18\u9304\u9F4A\u5168\u3002"), autoMsg && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      color: 'var(--pw-navy-deep)'
+    function save() {
+        return pwApi('saveOps', {
+            month, hotelRevenue: team.hotelRevenue, academyRevenue: acadTotal,
+            trial: acad.trial || 0, s1: acad.s1 || 0, s2: acad.s2 || 0, combo: acad.combo || 0, monthlyFee: acad.monthlyFee || 0,
+            // [2026-12-07] 新生數量＝全店新生（包括直接報名）；學費收入入數時自動 +1，呢度可人手更正。
+            //   舊寫法用 team.s1New 等（team 冇呢啲欄）→ 每次儲存都會將新生數量覆寫成 0。
+            newStudents: team.newStudents || 0, renewals: team.renewals,
+            s1New: team.s1New || 0, s2New: team.s2New || 0, comboNew: team.comboNew || 0,
+            pickup: team.pickup || 0, groomBasic: team.groomBasic || 0, groomStar: team.groomStar || 0,
+            packageRevenue: team.packageRevenue || 0, packages: team.packages, other: team.other || 0,
+            dogEscape: team.dogEscape ? 'true' : 'false',
+            hotelReferrals: team.hotelReferrals || 0,
+        });
     }
-  }, autoMsg), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-club-formacts"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "pwd-tr-sub"
-  }, month), /*#__PURE__*/React.createElement("button", {
-    className: "pwd-la-confirm",
-    disabled: autoBusy,
-    onClick: autoFill
-  }, autoBusy ? '計算中…' : '按收入記錄重新計算'))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-block"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "A. \u9152\u5E97\u7E3D\u696D\u7E3E (\u542B\u57FA\u672C\u7F8E\u5BB9,\u8A08\u4F63)"), /*#__PURE__*/React.createElement(MoneyField, {
-    label: "\u9152\u5E97\u7E3D\u696D\u7E3E",
-    value: team.hotelRevenue,
-    onChange: v => set('hotelRevenue', v),
-    note: "\u9580\u6ABB HK$200,000 \xB7 \u8D85\u51FA 12% \u70BA\u7167\u9867\u54E1\u9152\u5E97\u4F63\u91D1\u6C60"
-  }), /*#__PURE__*/React.createElement(MoneyField, {
-    label: "D. \u57FA\u672C\u7F8E\u5BB9\u7E3D\u696D\u7E3E",
-    value: team.groomBasic,
-    onChange: v => set('groomBasic', v),
-    note: "\u6B78\u7D0D\u5165\u9152\u5E97\u7E3D\u696D\u7E3E\u4E00\u9F4A\u8A08\u4F63"
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-storerow"
-  }, /*#__PURE__*/React.createElement("span", null, "\u9152\u5E97\u8A08\u4F63\u57FA\u6578 (\u9152\u5E97 + \u57FA\u672C\u7F8E\u5BB9)"), /*#__PURE__*/React.createElement("b", null, money(hotelForCommission(team))))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-block"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "B. \u5B78\u9662\u7E3D\u696D\u7E3E \xB7 \u5206\u9805\u8F38\u5165"), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-acad-items"
-  }, ACAD.map(it => /*#__PURE__*/React.createElement("div", {
-    key: it.key,
-    className: "pwd-acad-row"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "pwd-acad-lbl"
-  }, it.label), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-acad-input"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "pwd-acad-cur"
-  }, "HK$"), /*#__PURE__*/React.createElement("input", {
-    type: "text",
-    inputMode: "numeric",
-    value: (acad[it.key] || 0).toLocaleString('en-US'),
-    onChange: e => setAcad(it.key, Math.max(0, +e.target.value.replace(/[^0-9]/g, '') || 0))
-  })))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-acad-sum"
-  }, /*#__PURE__*/React.createElement("span", null, "\u5B78\u9662\u7E3D\u696D\u7E3E\u5408\u8A08"), /*#__PURE__*/React.createElement("b", null, money(acadTotal))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-storerow",
-    style: {
-      marginTop: 8
-    }
-  }, /*#__PURE__*/React.createElement("span", null, "\u5B78\u9662 $50,000 \u6536\u5165\u9580\u6ABB"), /*#__PURE__*/React.createElement("b", {
-    style: {
-      color: acadTotal >= TARGETS.academyThreshold ? '#2e7d32' : '#c0392b'
-    }
-  }, acadTotal >= TARGETS.academyThreshold ? '✓ 已過 · 派學院佣' : `差 ${money(TARGETS.academyThreshold - acadTotal)} · 學院佣暫 $0`))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-field",
-    style: {
-      marginTop: 14
-    }
-  }, /*#__PURE__*/React.createElement("label", null, "\u820A\u751F\u7E8C\u5831 (\u7E7C\u5831)"), /*#__PURE__*/React.createElement(Stepper, {
-    value: team.renewals,
-    suffix: "\u500B",
-    hint: "$900\uFF0F\u500B \xB7 \u6309\u8077\u7D1A\u56FA\u5B9A\u5206\u6BCD\u5206",
-    onChange: v => set('renewals', v)
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-field",
-    style: {
-      marginTop: 12
-    }
-  }, /*#__PURE__*/React.createElement("label", null, "\u9152\u5E97\u8F49\u4ECB\u6210\u529F\u5831\u8B80\u5B78\u9662"), /*#__PURE__*/React.createElement(Stepper, {
-    value: team.hotelReferrals || 0,
-    suffix: "\u96BB",
-    hint: "$180\uFF0F\u96BB\u5165\u9152\u5E97\u8F49\u4ECB\u6C60 \xF7 \u7DE8\u5236 3 \xB7 \u6309\u8F49\u5316\u8A08,\u6D3E\u5238\u5514\u8A08",
-    onChange: v => set('hotelReferrals', v)
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-storerow",
-    style: {
-      marginTop: 12
-    }
-  }, /*#__PURE__*/React.createElement("span", null, "\u5B78\u9662\u65B0\u751F\u7E3D\u6578(\u5404\u54E1\u5DE5\u300CKPI \u8A55\u6838\u300D\u81EA\u52D5\u52A0\u7E3D)"), /*#__PURE__*/React.createElement("b", null, Object.values(mgrData.allSales || {}).reduce((a, s) => a + (s.s1New || 0) + (s.s2New || 0) + (s.comboNew || 0), 0), " \u96BB"))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-block"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "\u5176\u4ED6\u696D\u7E3E\u7DDA"), /*#__PURE__*/React.createElement(MoneyField, {
-    label: "C. \u63A5\u9001\u7E3D\u696D\u7E3E",
-    value: team.pickup,
-    onChange: v => set('pickup', v),
-    note: "\u8A08\u5165\u5E97\u9577\u696D\u7E3E \xB7 \u4E0D\u5206\u54E1\u5DE5\u4F63\u91D1"
-  }), /*#__PURE__*/React.createElement(MoneyField, {
-    label: "E. \u661F\u7D1A\u7F8E\u5BB9\u7E3D\u696D\u7E3E",
-    value: team.groomStar,
-    onChange: v => set('groomStar', v),
-    note: "\u8A08\u5165\u5E97\u9577\u696D\u7E3E \xB7 \u4E0D\u5206\u54E1\u5DE5\u4F63\u91D1"
-  }), /*#__PURE__*/React.createElement(MoneyField, {
-    label: "F. \u5957\u7968\u7E3D\u696D\u7E3E",
-    value: team.packageRevenue,
-    onChange: v => set('packageRevenue', v),
-    note: "\u516C\u53F8\u73FE\u91D1\u6D41 \xB7 \u4E0D\u8A08\u5165\u4EFB\u4F55\u4F63\u91D1"
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-field",
-    style: {
-      marginTop: 12
-    }
-  }, /*#__PURE__*/React.createElement("label", null, "\u5957\u7968\u6578\u91CF (\u5E97\u9577 KPI)"), /*#__PURE__*/React.createElement(Stepper, {
-    value: team.packages,
-    suffix: "\u500B",
-    hint: "\u76EE\u6A19 \u2265 12",
-    onChange: v => set('packages', v)
-  })), /*#__PURE__*/React.createElement(MoneyField, {
-    label: "G. \u5176\u4ED6",
-    value: team.other,
-    onChange: v => set('other', v),
-    note: "\u53EA\u8A18\u9304 \xB7 \u4E0D\u8A08\u5165\u4F63\u91D1"
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-mgr-preview"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "\u9580\u5E97\u7E3D\u696D\u7E3E \xB7 \u5E97\u9577\u4F63\u91D1\u57FA\u6E96"), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-preview-num"
-  }, money(storeRev)), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-preview-sub"
-  }, "\u9152\u5E97 + \u5B78\u9662 + \u57FA\u672C\u7F8E\u5BB9 + \u661F\u7D1A\u7F8E\u5BB9 + \u63A5\u9001(\u5957\u7968\u3001\u5176\u4ED6\u9664\u5916)")), /*#__PURE__*/React.createElement("div", {
-    className: 'pwd-card pwd-mgr-danger' + (team.dogEscape ? ' on' : '')
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-danger-text"
-  }, /*#__PURE__*/React.createElement("b", null, "\u8D70\u5931\u72D7\u72D7\u4E8B\u6545"), /*#__PURE__*/React.createElement("span", null, "\u958B\u555F \u2192 \u672C\u6708\u5718\u968A\u5168\u54E1 KPI \u76F4\u63A5\u70BA 0")), /*#__PURE__*/React.createElement("button", {
-    className: 'pwd-toggle' + (team.dogEscape ? ' on' : ''),
-    onClick: () => set('dogEscape', !team.dogEscape)
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "pwd-toggle-knob"
-  }))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-mgr-preview"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "\u5718\u968A\u672C\u6708\u5BE6\u969B\u9818\u53D6\u5408\u8A08 (\u9810\u89BD)"), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-preview-num"
-  }, money(previewTotal)), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-mgr-preview-sub"
-  }, "\u5DF2\u8A08\u5165\u5404\u4EBA KPI \u767C\u653E")), /*#__PURE__*/React.createElement(SaveBtn, {
-    onSave: save
-  }));
+    return (React.createElement("div", { className: "pwd-mgr-stack" },
+        React.createElement("div", { className: "pwd-card pwd-block" },
+            React.createElement("div", { className: "pwd-eyebrow" }, "\uD83D\uDCCA \u6309\u6536\u5165\u8A18\u9304\u81EA\u52D5\u8A08\u7B97"),
+            React.createElement("div", { className: "pwd-tr-hint" }, "\u7CFB\u7D71\u6BCF\u6708 1 \u65E5\u53CA 3 \u65E5\u81EA\u52D5\u8A08\u7B97\u4E0A\u6708\u696D\u7E3E\uFF0C15 \u65E5\u8A08\u7B97\u7576\u6708\u81F3\u4ECA\u9032\u5EA6\u3002\u7528\u5957\u7968\u4ED8\u6B3E\u7684\u91D1\u984D\u4EA6\u8A08\u5165\u5404\u9805\u696D\u7E3E\uFF1B\u53D6\u6D88\u53CA\u9000\u6B3E\u81EA\u52D5\u6263\u6E1B\u3002\u65B0\u751F\u6578\u3001\u820A\u751F\u7E8C\u5831\u3001\u9152\u5E97\u8F49\u4ECB\u53CA\u72D7\u72D7\u8D70\u5931\u4ECD\u9808\u5E97\u9577\u586B\u5BEB\u3002\u5E97\u9577\u53EA\u9808\u78BA\u4FDD\u6536\u5165\u8A18\u9304\u9F4A\u5168\u3002"),
+            autoMsg && React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-navy-deep)' } }, autoMsg),
+            React.createElement("div", { className: "pwd-club-formacts" },
+                React.createElement("span", { className: "pwd-tr-sub" }, month),
+                React.createElement("button", { className: "pwd-la-confirm", disabled: autoBusy, onClick: autoFill }, autoBusy ? '計算中…' : '按收入記錄重新計算'))),
+        React.createElement("div", { className: "pwd-card pwd-block" },
+            React.createElement("div", { className: "pwd-eyebrow" }, "A. \u9152\u5E97\u7E3D\u696D\u7E3E (\u542B\u57FA\u672C\u7F8E\u5BB9,\u8A08\u4F63)"),
+            React.createElement(MoneyField, { label: "\u9152\u5E97\u7E3D\u696D\u7E3E", value: team.hotelRevenue, onChange: (v) => set('hotelRevenue', v), note: "\u9580\u6ABB HK$200,000 \u00B7 \u8D85\u51FA 12% \u70BA\u7167\u9867\u54E1\u9152\u5E97\u4F63\u91D1\u6C60" }),
+            React.createElement(MoneyField, { label: "D. \u57FA\u672C\u7F8E\u5BB9\u7E3D\u696D\u7E3E", value: team.groomBasic, onChange: (v) => set('groomBasic', v), note: "\u6B78\u7D0D\u5165\u9152\u5E97\u7E3D\u696D\u7E3E\u4E00\u9F4A\u8A08\u4F63" }),
+            React.createElement("div", { className: "pwd-mgr-storerow" },
+                React.createElement("span", null, "\u9152\u5E97\u8A08\u4F63\u57FA\u6578 (\u9152\u5E97 + \u57FA\u672C\u7F8E\u5BB9)"),
+                React.createElement("b", null, money(hotelForCommission(team))))),
+        React.createElement("div", { className: "pwd-card pwd-block" },
+            React.createElement("div", { className: "pwd-eyebrow" }, "B. \u5B78\u9662\u7E3D\u696D\u7E3E \u00B7 \u5206\u9805\u8F38\u5165"),
+            React.createElement("div", { className: "pwd-acad-items" },
+                ACAD.map(it => (React.createElement("div", { key: it.key, className: "pwd-acad-row" },
+                    React.createElement("span", { className: "pwd-acad-lbl" }, it.label),
+                    React.createElement("div", { className: "pwd-acad-input" },
+                        React.createElement("span", { className: "pwd-acad-cur" }, "HK$"),
+                        React.createElement("input", { type: "text", inputMode: "numeric", value: (acad[it.key] || 0).toLocaleString('en-US'), onChange: (e) => setAcad(it.key, Math.max(0, +e.target.value.replace(/[^0-9]/g, '') || 0)) }))))),
+                React.createElement("div", { className: "pwd-acad-sum" },
+                    React.createElement("span", null, "\u5B78\u9662\u7E3D\u696D\u7E3E\u5408\u8A08"),
+                    React.createElement("b", null, money(acadTotal))),
+                React.createElement("div", { className: "pwd-mgr-storerow", style: { marginTop: 8 } },
+                    React.createElement("span", null, "\u5B78\u9662 $50,000 \u6536\u5165\u9580\u6ABB"),
+                    React.createElement("b", { style: { color: acadTotal >= TARGETS.academyThreshold ? '#2e7d32' : '#c0392b' } }, acadTotal >= TARGETS.academyThreshold ? '✓ 已過 · 派學院佣' : `差 ${money(TARGETS.academyThreshold - acadTotal)} · 學院佣暫 $0`))),
+            React.createElement("div", { className: "pwd-mgr-field", style: { marginTop: 14 } },
+                React.createElement("label", null, "\u820A\u751F\u7E8C\u5831 (\u7E7C\u5831)"),
+                React.createElement(Stepper, { value: team.renewals, suffix: "\u500B", hint: "$900\uFF0F\u500B \u00B7 \u6309\u8077\u7D1A\u56FA\u5B9A\u5206\u6BCD\u5206", onChange: (v) => set('renewals', v) })),
+            React.createElement("div", { className: "pwd-mgr-field", style: { marginTop: 12 } },
+                React.createElement("label", null, "\u9152\u5E97\u8F49\u4ECB\u6210\u529F\u5831\u8B80\u5B78\u9662"),
+                React.createElement(Stepper, { value: team.hotelReferrals || 0, suffix: "\u96BB", hint: "$180\uFF0F\u96BB\u5165\u9152\u5E97\u8F49\u4ECB\u6C60 \u00F7 \u7DE8\u5236 3 \u00B7 \u6309\u8F49\u5316\u8A08,\u6D3E\u5238\u5514\u8A08", onChange: (v) => set('hotelReferrals', v) })),
+            React.createElement("div", { className: "pwd-mgr-field", style: { marginTop: 12 } },
+                React.createElement("label", null, "\u5B78\u9662\u65B0\u751F\u7E3D\u6578\uFF08\u5168\u5E97\uFF0C\u5305\u62EC\u76F4\u63A5\u5831\u540D\uFF09"),
+                React.createElement(Stepper, { value: team.newStudents || 0, suffix: "\u96BB", hint: "\u5B78\u8CBB\u6536\u5165\u5165\u6578\u6642\u81EA\u52D5\u8A08\u7B97\uFF0C\u53EF\u4EBA\u624B\u66F4\u6B63", onChange: (v) => set('newStudents', v) })),
+            React.createElement("div", { className: "pwd-mgr-storerow", style: { marginTop: 12 } },
+                React.createElement("span", null, "\u6709\u92B7\u552E\u4F63\u91D1\u7684\u65B0\u751F\uFF08\u5404\u54E1\u5DE5\u300CKPI \u8A55\u6838\u300D\u52A0\u7E3D\uFF09"),
+                React.createElement("b", null,
+                    Object.values(mgrData.allSales || {}).reduce((a, s) => a + (s.s1New || 0) + (s.s2New || 0) + (s.comboNew || 0), 0),
+                    " \u96BB"))),
+        React.createElement("div", { className: "pwd-card pwd-block" },
+            React.createElement("div", { className: "pwd-eyebrow" }, "\u5176\u4ED6\u696D\u7E3E\u7DDA"),
+            React.createElement(MoneyField, { label: "C. \u63A5\u9001\u7E3D\u696D\u7E3E", value: team.pickup, onChange: (v) => set('pickup', v), note: "\u8A08\u5165\u5E97\u9577\u696D\u7E3E \u00B7 \u4E0D\u5206\u54E1\u5DE5\u4F63\u91D1" }),
+            React.createElement(MoneyField, { label: "E. \u661F\u7D1A\u7F8E\u5BB9\u7E3D\u696D\u7E3E", value: team.groomStar, onChange: (v) => set('groomStar', v), note: "\u8A08\u5165\u5E97\u9577\u696D\u7E3E \u00B7 \u4E0D\u5206\u54E1\u5DE5\u4F63\u91D1" }),
+            React.createElement(MoneyField, { label: "F. \u5957\u7968\u7E3D\u696D\u7E3E", value: team.packageRevenue, onChange: (v) => set('packageRevenue', v), note: "\u516C\u53F8\u73FE\u91D1\u6D41 \u00B7 \u4E0D\u8A08\u5165\u4EFB\u4F55\u4F63\u91D1" }),
+            React.createElement("div", { className: "pwd-mgr-field", style: { marginTop: 12 } },
+                React.createElement("label", null, "\u5957\u7968\u6578\u91CF (\u5E97\u9577 KPI)"),
+                React.createElement(Stepper, { value: team.packages, suffix: "\u500B", hint: "\u76EE\u6A19 \u2265 12", onChange: (v) => set('packages', v) })),
+            React.createElement(MoneyField, { label: "G. \u5176\u4ED6", value: team.other, onChange: (v) => set('other', v), note: "\u53EA\u8A18\u9304 \u00B7 \u4E0D\u8A08\u5165\u4F63\u91D1" })),
+        React.createElement("div", { className: "pwd-card pwd-mgr-preview" },
+            React.createElement("div", { className: "pwd-eyebrow" }, "\u9580\u5E97\u7E3D\u696D\u7E3E \u00B7 \u5E97\u9577\u4F63\u91D1\u57FA\u6E96"),
+            React.createElement("div", { className: "pwd-mgr-preview-num" }, money(storeRev)),
+            React.createElement("div", { className: "pwd-mgr-preview-sub" }, "\u9152\u5E97 + \u5B78\u9662 + \u57FA\u672C\u7F8E\u5BB9 + \u661F\u7D1A\u7F8E\u5BB9 + \u63A5\u9001(\u5957\u7968\u3001\u5176\u4ED6\u9664\u5916)")),
+        React.createElement("div", { className: 'pwd-card pwd-mgr-danger' + (team.dogEscape ? ' on' : '') },
+            React.createElement("div", { className: "pwd-mgr-danger-text" },
+                React.createElement("b", null, "\u8D70\u5931\u72D7\u72D7\u4E8B\u6545"),
+                React.createElement("span", null, "\u958B\u555F \u2192 \u672C\u6708\u5718\u968A\u5168\u54E1 KPI \u76F4\u63A5\u70BA 0")),
+            React.createElement("button", { className: 'pwd-toggle' + (team.dogEscape ? ' on' : ''), onClick: () => set('dogEscape', !team.dogEscape) },
+                React.createElement("span", { className: "pwd-toggle-knob" }))),
+        React.createElement("div", { className: "pwd-card pwd-mgr-preview" },
+            React.createElement("div", { className: "pwd-eyebrow" }, "\u5718\u968A\u672C\u6708\u5BE6\u969B\u9818\u53D6\u5408\u8A08 (\u9810\u89BD)"),
+            React.createElement("div", { className: "pwd-mgr-preview-num" }, money(previewTotal)),
+            React.createElement("div", { className: "pwd-mgr-preview-sub" }, "\u5DF2\u8A08\u5165\u5404\u4EBA KPI \u767C\u653E")),
+        React.createElement(SaveBtn, { onSave: save })));
 }
-
 // ── KPI 評核 ──
 function MgrKpi({
   month,
