@@ -5878,7 +5878,7 @@ function CleanCheckSummary() {
 // 資格規則同後端 收學費.gs tuitionCatsFor_ 一致（後端儲存時會再驗）。
 // 防錯：① 顯示上一次學費金額做參考 ② 金額 < $1,000 或 > $15,000 要再確認
 const TUITION_LOW = 1000, TUITION_HIGH = 15000;
-const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池', club: '照會籍提名計（入會獎金＋續會分成）' };
+const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '不設銷售佣金', pool: '入導師佣金池', club: '按會籍提名計算（入會獎金及續會分成）' };
 function tuitionDayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
 // 按繳費日期重新判斷試堂類別（改日期都即時更新）
 function tuitionCatsAt(sel, date) {
@@ -5892,7 +5892,7 @@ function tuitionCatsAt(sel, date) {
         const inWin = td && (c.key === 'S1_TRIAL_NOW' ? gap === 0 : gap >= 0 && gap <= 2);
         const ok = !sel.hasS1 && !sel.hasS2 && !!inWin;
         const why = (sel.hasS1 || sel.hasS2) ? '已有學期記錄' : !td ? '沒有試堂記錄'
-            : c.key === 'S1_TRIAL_NOW' ? '要試堂當日即場報名（試堂日 ' + td + '）' : '已超過試堂後 48 小時（試堂日 ' + td + '）';
+            : c.key === 'S1_TRIAL_NOW' ? '須於試堂當日即場報名（試堂日 ' + td + '）' : '已超過試堂後 48 小時（試堂日 ' + td + '）';
         return Object.assign({}, c, { ok: ok, why: ok ? '' : why });
     });
 }
@@ -6132,15 +6132,15 @@ function MgrTuition() {
                 : React.createElement(React.Fragment, null,
                     React.createElement("div", { className: "pwd-tr-sub" }, "\u6708\u8CBB \u00B7 \u65B0\u7248\uFF082026 \u5E74 11 \u6708\u8D77\uFF09"),
                     React.createElement("div", { className: "pwd-tuit-cats" }, cats.filter(c => c.group === 'club').map(catBtn))),
-            blocked.length > 0 && (React.createElement("div", { className: "pwd-tr-sub", style: { whiteSpace: 'pre-line' } }, '灰色選項唔適用：\n' + blocked.map(c => '· ' + c.label + '：' + c.why).join('\n'))),
+            blocked.length > 0 && (React.createElement("div", { className: "pwd-tr-sub", style: { whiteSpace: 'pre-line' } }, '以下灰色選項不適用：\n' + blocked.map(c => '· ' + c.label + '：' + c.why).join('\n'))),
             React.createElement("div", { className: "pwd-tr-row", style: { marginTop: 10 } },
                 React.createElement("input", { className: "pwd-tr-input", type: "number", inputMode: "decimal", placeholder: "\u5BE6\u6536\u91D1\u984D $", value: amount, onChange: e => setAmount(e.target.value) }),
                 React.createElement("select", { className: "pwd-monthsel", value: pay, onChange: e => setPay(e.target.value) },
                     React.createElement("option", { value: "" }, "\u4ED8\u6B3E\u65B9\u5F0F"),
                     pays.map(x => React.createElement("option", { key: x, value: x }, x)))),
             cat && (React.createElement("div", { className: "pwd-tr-sub" }, cat.key === 'S1_TRIAL_NOW' || cat.key === 'S1_TRIAL_48' ? '已自動填入（$5,599 扣減試堂費 $499），可修改。'
-                : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動帶出第一次報讀嘅原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
-                    : cat.comm === 'club' ? '已按月費級別自動填入，可修改。月費唔使揀導師，佣金照會籍提名計。'
+                : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動填入首次報讀的原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
+                    : cat.comm === 'club' ? '已按月費級別自動填入，可修改。月費毋須選擇銷售導師，佣金按會籍提名計算。'
                         : '已按類別自動填入，可修改。')),
             React.createElement("div", { className: "pwd-tr-row" },
                 React.createElement("input", { className: "pwd-tr-input", type: "date", value: date, onChange: e => setDate(e.target.value) }),
