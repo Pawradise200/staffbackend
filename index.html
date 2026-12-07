@@ -366,6 +366,13 @@ img { display: block; }
 .pwd-club-hint { font-size: 10.5px; font-weight: 700; color: var(--pw-ink-mute); background: var(--pw-cream-soft); border-radius: var(--pw-r-sm); padding: 8px 11px; line-height: 1.45; }
 .pwd-tr-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .pwd-tr-sub { font-size:11px; font-weight:700; color:var(--pw-ink-mute); margin-top:3px; }
+/* [2026-12-07] 學費收入：報名類別（六類） */
+.pwd-tuit-cats { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; background:var(--pw-cream-soft); border-radius:var(--pw-r-md); padding:5px; margin-top:6px; }
+.pwd-tuit-cat { border:none; background:var(--pw-paper); color:var(--pw-ink-mute); font-family:inherit; border-radius:10px; padding:8px 6px; text-align:center; cursor:pointer; transition:all .15s; }
+.pwd-tuit-cat b { display:block; font-size:12.5px; font-weight:900; }
+.pwd-tuit-cat span { display:block; font-size:10px; font-weight:700; margin-top:2px; opacity:.85; }
+.pwd-tuit-cat.on { background:var(--pw-navy); color:#fff; }
+.pwd-tuit-cat.off { background:transparent; color:var(--pw-ink-ghost); cursor:not-allowed; }
 .pwd-tr-days { display:flex; flex-wrap:wrap; gap:7px; margin-top:14px; }
 .pwd-tr-day { flex:1 1 92px; min-width:92px; background:var(--pw-cream-soft); border:1.5px solid transparent;
   border-radius:var(--pw-r-md); padding:9px 6px; text-align:center; cursor:pointer; }
@@ -622,7 +629,7 @@ img { display: block; }
 <script defer src="react.production.min.js"></script>
 <script defer src="react-dom.production.min.js"></script>
 
-<script defer src="app.js?v=20261126c"></script>
+<script defer src="app.js?v=20261207a"></script>
 <script>
 // PWA：註冊 service worker（本機 file:// 或唔支援嘅環境會靜靜跳過）
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

@@ -12,7 +12,7 @@ const {
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-11-26c'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-07a'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = ''; // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -5871,283 +5871,316 @@ function CleanCheckSummary() {
   }))));
 }
 
-// ── 收學費（2026-11-05 Erica 批）──
-// 揀學生 → 揀類型 → 輸入實收金額 → 揀付款方式 → 確認。
-// 電話／狗名由 Profile 帶出；寫入收入記錄後系統自動加堂、計有效期、計消費、扣套票。
+// ── 收學費（2026-11-05 Erica 批；2026-12-07 改六類報名類別＋銷售導師）──
+// 揀學生 → 揀報名類別（系統預選）→ 確認實收金額（按類別自動填）→ 揀付款方式（如需要，揀銷售導師）→ 確認。
+// 電話／狗名由 Profile 帶出；寫入收入記錄後系統自動加堂、計有效期、計消費、扣套票，
+// 並自動入佣金人數（銷售導師 KPI 新生 +1／續報 +1）。
+// 資格規則同後端 收學費.gs tuitionCatsFor_ 一致（後端儲存時會再驗）。
 // 防錯：① 顯示上一次學費金額做參考 ② 金額 < $1,000 或 > $15,000 要再確認
-const TUITION_LOW = 1000,
-  TUITION_HIGH = 15000;
+const TUITION_LOW = 1000, TUITION_HIGH = 15000;
+const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池' };
+function tuitionDayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+// 按繳費日期重新判斷試堂類別（改日期都即時更新）
+function tuitionCatsAt(sel, date) {
+    if (!sel || !sel.cats)
+        return [];
+    const td = sel.trialDate || '';
+    const gap = td ? tuitionDayDiff(td, date) : null;
+    return sel.cats.map(c => {
+        if (c.key !== 'S1_TRIAL_NOW' && c.key !== 'S1_TRIAL_48')
+            return c;
+        const inWin = td && (c.key === 'S1_TRIAL_NOW' ? gap === 0 : gap >= 0 && gap <= 2);
+        const ok = !sel.hasS1 && !!inWin;
+        const why = sel.hasS1 ? '已有 S1 學期記錄' : !td ? '沒有試堂記錄'
+            : c.key === 'S1_TRIAL_NOW' ? '要試堂當日即場報名（試堂日 ' + td + '）' : '已超過試堂後 48 小時（試堂日 ' + td + '）';
+        return Object.assign({}, c, { ok: ok, why: ok ? '' : why });
+    });
+}
 function MgrTuition() {
-  const [list, setList] = useState(null);
-  const [types, setTypes] = useState({});
-  const [pays, setPays] = useState([]);
-  const [q, setQ] = useState('');
-  const [sel, setSel] = useState(null);
-  const [type, setType] = useState('');
-  const [amount, setAmount] = useState('');
-  const [pay, setPay] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [err, setErr] = useState('');
-  const [hist, setHist] = useState(null); // [2026-11-08] 學費記錄＋取消續報
-  const [welcome, setWelcome] = useState(null); // [2026-11-10] 新生專屬頁歡迎訊息 {dog,url,copied}
-
-  async function load() {
-    try {
-      const r = await pwApi('tuitionStudents');
-      if (r.ok) {
-        setList(r.items);
-        setTypes(r.types || {});
-        setPays(r.pays || []);
-      } else setErr(r.error || '學生名單載入失敗');
-    } catch (e) {
-      setErr('網絡錯誤：' + (e.message || e));
+    const [list, setList] = useState(null);
+    const [types, setTypes] = useState({});
+    const [pays, setPays] = useState([]);
+    const [sellers, setSellers] = useState([]);
+    const [q, setQ] = useState('');
+    const [sel, setSel] = useState(null);
+    const [type, setType] = useState('');
+    const [amount, setAmount] = useState('');
+    const [pay, setPay] = useState('');
+    const [seller, setSeller] = useState('');
+    const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+    const [busy, setBusy] = useState(false);
+    const [msg, setMsg] = useState('');
+    const [err, setErr] = useState('');
+    const [hist, setHist] = useState(null); // [2026-11-08] 學費記錄＋取消續報
+    const [welcome, setWelcome] = useState(null); // [2026-11-10] 新生專屬頁歡迎訊息 {dog,url,copied}
+    async function load() {
+        try {
+            const r = await pwApi('tuitionStudents');
+            if (r.ok) {
+                setList(r.items);
+                setTypes(r.types || {});
+                setPays(r.pays || []);
+                setSellers(r.sellers || []);
+            }
+            else
+                setErr(r.error || '學生名單載入失敗');
+        }
+        catch (e) {
+            setErr('網絡錯誤：' + (e.message || e));
+        }
     }
-  }
-  useEffect(() => {
-    load();
-  }, []);
-  const qq = q.trim().toLowerCase();
-  const hits = !list || !qq ? [] : list.filter(s => s.dog.toLowerCase().indexOf(qq) >= 0 || s.owner.toLowerCase().indexOf(qq) >= 0 || s.phone.replace(/\D/g, '').indexOf(qq.replace(/\D/g, '') || '§') >= 0).slice(0, 8);
-  const amt = Number(amount);
-  const canSubmit = sel && type && amt > 0 && pay && !busy;
-  async function loadHist(s) {
-    setHist(null);
-    try {
-      const r = await pwApi('tuitionHistory', {
-        phone: s.phone,
-        dog: s.dog
-      });
-      setHist(r && r.ok ? r.items : []);
-    } catch (e) {
-      setHist([]);
+    useEffect(() => { load(); }, []);
+    const qq = q.trim().toLowerCase();
+    const hits = !list || !qq ? [] : list.filter(s => s.dog.toLowerCase().indexOf(qq) >= 0 || s.owner.toLowerCase().indexOf(qq) >= 0 || s.phone.replace(/\D/g, '').indexOf(qq.replace(/\D/g, '') || '§') >= 0).slice(0, 8);
+    const cats = tuitionCatsAt(sel, date);
+    const cat = cats.filter(c => c.key === type)[0] || null;
+    const amt = Number(amount);
+    const needSeller = !!(cat && cat.comm === 'seller');
+    const canSubmit = sel && cat && cat.ok && amt > 0 && pay && (!needSeller || seller) && !busy;
+    // 揀類別：金額跟類別自動填（店長可改）
+    function chooseType(c) {
+        if (!c || !c.ok)
+            return;
+        setType(c.key);
+        setAmount(c.price > 0 ? String(c.price) : '');
+        if (c.comm !== 'seller')
+            setSeller('');
     }
-  }
-  function pick(s) {
-    setSel(s);
-    setQ('');
-    setMsg('');
-    setErr('');
-    setWelcome(null);
-    loadHist(s);
-  }
-  function reset() {
-    setSel(null);
-    setType('');
-    setAmount('');
-    setPay('');
-    setHist(null);
-  }
-  // [2026-11-10] 文字跟「訊息範本／11 學生專屬頁開通.txt」；改範本要同步改呢度
-  async function copyWelcome(w) {
-    const text = '您好！' + w.dog + '的「學院學生專屬頁」已經開通了 🎓\n\n👉 ' + w.url + '\n\n' + '這是您的專屬私人連結 🔗，打開後可以看到：\n🪪 狗狗證：班別、社交分級、學期有效期\n' + '🎖️ 校褸披肩：日後在課堂及活動取得的勳章，會在這裏一枚一枚亮起\n📅 已預約的課堂及出席進度\n\n' + '🗓️ 課堂日曆已經出爐，現在就可以預約！校內通告亦會公布學校舉辦的不同活動，歡迎踴躍參加 ✨\n\n' + '📲 以後預約課堂，在專屬頁按「預約課堂」即可；有任何疑問，亦可以直接按「聯絡導師」WhatsApp 我們。\n' + '📷 還可以在狗狗證上載靚相！\n\n兩個小提示：\n1️⃣ 第一次打開需要等幾秒載入，屬正常情況\n' + '2️⃣ 建議「加入主畫面」，之後一按即開，毋須登入\n\n📱 加入主畫面方法：\n' + 'iOS：用 Safari 打開連結 → 按底部「分享」⬆️ →「加入主畫面」\n' + 'Android：用 Chrome 打開連結 → 按右上角「⋮」→「加到主畫面」\n\n' + '如果在 WhatsApp 內直接打開了，請先按右上角，選「用 Safari／Chrome 開啟」，再按上面步驟操作 💛';
-    try {
-      await navigator.clipboard.writeText(text);
-      setWelcome(Object.assign({}, w, {
-        copied: true
-      }));
-    } catch (e) {
-      window.prompt('請長按複製以下訊息：', text);
+    // 改繳費日期後，原本揀嘅類別唔再適用 → 改揀第一個適用嘅
+    useEffect(() => {
+        if (!sel || !type)
+            return;
+        const cs = tuitionCatsAt(sel, date);
+        const cur = cs.filter(c => c.key === type)[0];
+        if (cur && !cur.ok) {
+            const f = cs.filter(c => c.ok)[0];
+            if (f)
+                chooseType(f);
+            else
+                setType('');
+        }
+    }, [date]);
+    async function loadHist(s) {
+        setHist(null);
+        try {
+            const r = await pwApi('tuitionHistory', { phone: s.phone, dog: s.dog });
+            setHist(r && r.ok ? r.items : []);
+        }
+        catch (e) {
+            setHist([]);
+        }
     }
-  }
-  async function cancelTuition(h) {
-    const label = h.svc.replace('學院學期費', '');
-    if (!window.confirm('確定取消 ' + sel.dog + ' 的 ' + h.date + ' ' + label + ' 續報（$' + Number(h.amount).toLocaleString() + '，套票）？\n\n' + '系統會：退回套票 $' + Number(h.amount).toLocaleString() + '、扣返續報加的堂數、有效期還原至上一期。\n此操作不可復原。')) return;
-    setBusy(true);
-    setMsg('');
-    setErr('');
-    try {
-      const r = await pwApi('tuitionCancel', {
-        row: h.row,
-        phone: sel.phone,
-        dog: sel.dog
-      });
-      if (!r || r.ok === false) setErr(r && r.error || '取消失敗');else {
-        setMsg('✓ 已取消續報：' + sel.dog + ' 套票退回 $' + Number(r.refund).toLocaleString() + '，' + r.level + ' 扣返 ' + r.lessons + ' 堂。' + (r.expiry || ''));
-        reset();
-        load();
-      }
-    } catch (e) {
-      setErr('網絡錯誤：' + (e.message || e) + '。請先查核收入記錄，切勿重複取消。');
+    function pick(s) {
+        setSel(s);
+        setQ('');
+        setMsg('');
+        setErr('');
+        setWelcome(null);
+        setSeller('');
+        loadHist(s);
+        const cs = tuitionCatsAt(s, date);
+        const sug = cs.filter(c => c.key === s.suggest && c.ok)[0] || cs.filter(c => c.ok)[0];
+        if (sug) {
+            setType(sug.key);
+            setAmount(sug.price > 0 ? String(sug.price) : '');
+        }
+        else {
+            setType('');
+            setAmount('');
+        }
     }
-    setBusy(false);
-  }
-  async function submit(force) {
-    if (!canSubmit) return;
-    if (!force && (amt < TUITION_LOW || amt > TUITION_HIGH) && !window.confirm('金額 $' + amt.toLocaleString() + (amt < TUITION_LOW ? ' 低於 $' + TUITION_LOW.toLocaleString() : ' 高於 $' + TUITION_HIGH.toLocaleString()) + '，請確認金額無誤。')) return;
-    setBusy(true);
-    setMsg('');
-    setErr('');
-    setWelcome(null);
-    try {
-      const r = await pwApi('tuitionSave', {
-        phone: sel.phone,
-        dog: sel.dog,
-        type,
-        amount: amt,
-        pay,
-        date,
-        force: force ? '1' : ''
-      });
-      if (r && r.ok === false && r.dup) {
+    function reset() { setSel(null); setType(''); setAmount(''); setPay(''); setSeller(''); setHist(null); }
+    // [2026-11-10] 文字跟「訊息範本／11 學生專屬頁開通.txt」；改範本要同步改呢度
+    async function copyWelcome(w) {
+        const text = '您好！' + w.dog + '的「學院學生專屬頁」已經開通了 🎓\n\n👉 ' + w.url + '\n\n' +
+            '這是您的專屬私人連結 🔗，打開後可以看到：\n🪪 狗狗證：班別、社交分級、學期有效期\n' +
+            '🎖️ 校褸披肩：日後在課堂及活動取得的勳章，會在這裏一枚一枚亮起\n📅 已預約的課堂及出席進度\n\n' +
+            '🗓️ 課堂日曆已經出爐，現在就可以預約！校內通告亦會公布學校舉辦的不同活動，歡迎踴躍參加 ✨\n\n' +
+            '📲 以後預約課堂，在專屬頁按「預約課堂」即可；有任何疑問，亦可以直接按「聯絡導師」WhatsApp 我們。\n' +
+            '📷 還可以在狗狗證上載靚相！\n\n兩個小提示：\n1️⃣ 第一次打開需要等幾秒載入，屬正常情況\n' +
+            '2️⃣ 建議「加入主畫面」，之後一按即開，毋須登入\n\n📱 加入主畫面方法：\n' +
+            'iOS：用 Safari 打開連結 → 按底部「分享」⬆️ →「加入主畫面」\n' +
+            'Android：用 Chrome 打開連結 → 按右上角「⋮」→「加到主畫面」\n\n' +
+            '如果在 WhatsApp 內直接打開了，請先按右上角，選「用 Safari／Chrome 開啟」，再按上面步驟操作 💛';
+        try {
+            await navigator.clipboard.writeText(text);
+            setWelcome(Object.assign({}, w, { copied: true }));
+        }
+        catch (e) {
+            window.prompt('請長按複製以下訊息：', text);
+        }
+    }
+    async function cancelTuition(h) {
+        const label = h.svc.replace('學院學期費', '');
+        if (!window.confirm('確定取消 ' + sel.dog + ' 的 ' + h.date + ' ' + label + ' 續報（$' + Number(h.amount).toLocaleString() + '，套票）？\n\n' +
+            '系統會：退回套票 $' + Number(h.amount).toLocaleString() + '、扣返續報加的堂數、有效期還原至上一期。\n此操作不可復原。'))
+            return;
+        setBusy(true);
+        setMsg('');
+        setErr('');
+        try {
+            const r = await pwApi('tuitionCancel', { row: h.row, phone: sel.phone, dog: sel.dog });
+            if (!r || r.ok === false)
+                setErr((r && r.error) || '取消失敗');
+            else {
+                setMsg('✓ 已取消續報：' + sel.dog + ' 套票退回 $' + Number(r.refund).toLocaleString() + '，' + r.level + ' 扣返 ' + r.lessons + ' 堂。' + (r.expiry || ''));
+                reset();
+                load();
+            }
+        }
+        catch (e) {
+            setErr('網絡錯誤：' + (e.message || e) + '。請先查核收入記錄，切勿重複取消。');
+        }
         setBusy(false);
-        if (window.confirm(r.error)) return submit(true);
-        return;
-      }
-      if (!r || r.ok === false) {
-        setErr(r && r.error || '儲存失敗（未寫入）');
-      } else if (!r.synced) {
-        setErr(r.warn);
-        reset();
-        load();
-      } else {
-        setMsg('✓ 已記錄：' + sel.dog + ' ' + (types[type] || type) + ' $' + amt.toLocaleString() + '（' + pay + '）。堂數及有效期已自動更新。' + (r.studentErr ? '\n⚠️ 學生專屬頁連結未能產生（' + r.studentErr + '），請通知管理層。' : ''));
-        if (r.studentNew && r.studentUrl) setWelcome({
-          dog: sel.dog,
-          url: r.studentUrl,
-          copied: false
-        });
-        reset();
-        load();
-      }
-    } catch (e) {
-      setErr('網絡錯誤：' + (e.message || e) + '。請先於收入記錄查核是否已寫入，切勿立即重新輸入。');
     }
-    setBusy(false);
-  }
-  return /*#__PURE__*/React.createElement("div", {
-    className: "pwd-card pwd-block"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-eyebrow"
-  }, "\uD83D\uDCB0 \u5B78\u8CBB\u6536\u5165"), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint"
-  }, "\u9078\u64C7\u5B78\u751F \u2192 \u9078\u64C7\u985E\u578B \u2192 \u8F38\u5165\u5BE6\u6536\u91D1\u984D \u2192 \u9078\u64C7\u4ED8\u6B3E\u65B9\u5F0F\u3002\u7CFB\u7D71\u5C07\u81EA\u52D5\u5BEB\u5165\u6536\u5165\u8A18\u9304\u3001\u589E\u52A0\u5802\u6578\u53CA\u8A08\u7B97\u6709\u6548\u671F\uFF0C\u6BCB\u9808\u53E6\u884C\u4EBA\u624B\u8F38\u5165\u3002"), err && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      color: 'var(--pw-danger)'
+    async function submit(force) {
+        if (!canSubmit)
+            return;
+        if (!force && (amt < TUITION_LOW || amt > TUITION_HIGH) &&
+            !window.confirm('金額 $' + amt.toLocaleString() + (amt < TUITION_LOW ? ' 低於 $' + TUITION_LOW.toLocaleString() : ' 高於 $' + TUITION_HIGH.toLocaleString()) + '，請確認金額無誤。'))
+            return;
+        setBusy(true);
+        setMsg('');
+        setErr('');
+        setWelcome(null);
+        try {
+            const r = await pwApi('tuitionSave', { phone: sel.phone, dog: sel.dog, type, amount: amt, pay, date, seller: needSeller ? seller : '', force: force ? '1' : '' });
+            if (r && r.ok === false && r.dup) {
+                setBusy(false);
+                if (window.confirm(r.error))
+                    return submit(true);
+                return;
+            }
+            if (!r || r.ok === false) {
+                setErr((r && r.error) || '儲存失敗（未寫入）');
+            }
+            else if (!r.synced) {
+                setErr(r.warn + (r.kpiNote ? '\n' + r.kpiNote : ''));
+                reset();
+                load();
+            }
+            else {
+                setMsg('✓ 已記錄：' + sel.dog + ' ' + (types[type] || type) + ' $' + amt.toLocaleString() + '（' + pay + '）。堂數及有效期已自動更新。' +
+                    (r.kpiNote ? '\n佣金：' + r.kpiNote : '') +
+                    (r.studentErr ? '\n⚠️ 學生專屬頁連結未能產生（' + r.studentErr + '），請通知管理層。' : ''));
+                if (r.studentNew && r.studentUrl)
+                    setWelcome({ dog: sel.dog, url: r.studentUrl, copied: false });
+                reset();
+                load();
+            }
+        }
+        catch (e) {
+            setErr('網絡錯誤：' + (e.message || e) + '。請先於收入記錄查核是否已寫入，切勿立即重新輸入。');
+        }
+        setBusy(false);
     }
-  }, err), msg && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      color: 'var(--pw-navy-deep)',
-      whiteSpace: 'pre-line'
-    }
-  }, msg), welcome && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      color: 'var(--pw-navy-deep)'
-    }
-  }, "\uD83C\uDF93 ", welcome.dog, " \u662F\u65B0\u751F\uFF0C\u5C08\u5C6C\u9801\u5DF2\u958B\u901A\u3002\u8ACB\u4ECA\u665A\u5C07\u6B61\u8FCE\u8A0A\u606F WhatsApp \u7D66\u5BB6\u9577\uFF1A", ' ', /*#__PURE__*/React.createElement("button", {
-    className: "pwd-la-confirm",
-    onClick: () => copyWelcome(welcome)
-  }, welcome.copied ? '✓ 已複製' : '📋 複製歡迎訊息')), list === null && !err && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint"
-  }, "\u5B78\u751F\u540D\u55AE\u8F09\u5165\u4E2D\u2026"), !sel && list !== null && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("input", {
-    className: "pwd-tr-input",
-    style: {
-      width: '100%',
-      marginTop: 10
-    },
-    placeholder: "\u641C\u5C0B\u72D7\u540D\uFF0F\u5BB6\u9577\uFF0F\u96FB\u8A71",
-    value: q,
-    onChange: e => setQ(e.target.value)
-  }), hits.map(s => /*#__PURE__*/React.createElement("button", {
-    key: s.phone + s.dog,
-    className: "pwd-mgr-navbtn",
-    style: {
-      display: 'block',
-      width: '100%',
-      textAlign: 'left',
-      marginTop: 6
-    },
-    onClick: () => pick(s)
-  }, /*#__PURE__*/React.createElement("b", null, s.dog), " \xB7 ", s.owner, " \xB7 ", s.phone)), qq && hits.length === 0 && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint"
-  }, "\u627E\u4E0D\u5230\u76F8\u95DC\u8A18\u9304\u3002\u65B0\u751F\u9808\u5148\u5EFA\u7ACB\u5BA2\u6236\u8CC7\u6599\uFF0C\u65B9\u53EF\u8F38\u5165\u5B78\u8CBB\u3002")), sel && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      marginTop: 10
-    }
-  }, /*#__PURE__*/React.createElement("b", null, sel.dog), "\uFF08", sel.owner, " \xB7 ", sel.phone, "\uFF09", /*#__PURE__*/React.createElement("br", null), "S1 \u5C1A\u9918 ", sel.s1Left, "\uFF0F", sel.s1Total, " \u5802", sel.expiry ? ' · 到期 ' + sel.expiry : '', sel.s2Total > 0 ? ' · S2 尚餘 ' + sel.s2Left + '／' + sel.s2Total : '', /*#__PURE__*/React.createElement("br", null), "\u4E0A\u4E00\u6B21\u5B78\u8CBB\uFF1A", sel.last ? sel.last.date + ' ' + sel.last.svc + ' $' + Number(sel.last.amount).toLocaleString() : '沒有記錄', ' ', /*#__PURE__*/React.createElement("button", {
-    className: "pwd-mgr-lock",
-    onClick: reset
-  }, "\u66F4\u63DB\u5B78\u751F")), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-view-toggle",
-    style: {
-      marginTop: 10
-    }
-  }, ['S1_OPEN', 'S1', 'S2'].filter(k => types[k]).concat(Object.keys(types).filter(k => ['S1_OPEN', 'S1', 'S2'].indexOf(k) < 0)).map(k => /*#__PURE__*/React.createElement("button", {
-    key: k,
-    className: type === k ? 'on' : '',
-    onClick: () => setType(k)
-  }, types[k].replace('學院學期費', '')))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-row",
-    style: {
-      marginTop: 10
-    }
-  }, /*#__PURE__*/React.createElement("input", {
-    className: "pwd-tr-input",
-    type: "number",
-    inputMode: "decimal",
-    placeholder: "\u5BE6\u6536\u91D1\u984D $",
-    value: amount,
-    onChange: e => setAmount(e.target.value)
-  }), /*#__PURE__*/React.createElement("select", {
-    className: "pwd-monthsel",
-    value: pay,
-    onChange: e => setPay(e.target.value)
-  }, /*#__PURE__*/React.createElement("option", {
-    value: ""
-  }, "\u4ED8\u6B3E\u65B9\u5F0F"), pays.map(x => /*#__PURE__*/React.createElement("option", {
-    key: x,
-    value: x
-  }, x)))), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-row"
-  }, /*#__PURE__*/React.createElement("input", {
-    className: "pwd-tr-input",
-    type: "date",
-    value: date,
-    onChange: e => setDate(e.target.value)
-  }), /*#__PURE__*/React.createElement("span", {
-    className: "pwd-tr-sub"
-  }, "\u7E73\u8CBB\u65E5\u671F")), amt > 0 && (amt < TUITION_LOW || amt > TUITION_HIGH) && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      color: 'var(--pw-danger)'
-    }
-  }, "\u26A0\uFE0F \u91D1\u984D $", amt.toLocaleString(), " \u8207\u4E00\u822C\u6536\u8CBB\u5DEE\u8DDD\u8F03\u5927\uFF0C\u8ACB\u518D\u6B21\u6838\u5C0D"), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-club-formacts"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "pwd-tr-sub"
-  }, type ? types[type] || '' : '請選擇類型'), /*#__PURE__*/React.createElement("button", {
-    className: "pwd-la-confirm",
-    disabled: !canSubmit,
-    onClick: () => submit(false)
-  }, busy ? '處理中…' : '確認記錄')), /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint",
-    style: {
-      marginTop: 14
-    }
-  }, /*#__PURE__*/React.createElement("b", null, "\u5B78\u8CBB\u8A18\u9304"), "\uFF1A\u53EA\u9650\u4EE5\u5957\u7968\u4ED8\u6B3E\u7684\u7E8C\u5831\u53EF\u4EE5\u53D6\u6D88\uFF08\u9000\u56DE\u5957\u7968\uFF09\uFF1B\u5176\u4ED6\u4ED8\u6B3E\u65B9\u5F0F\u4E0D\u8A2D\u9000\u6B3E\uFF0C\u5982\u6709\u7279\u6B8A\u60C5\u6CC1\u4EA4\u7BA1\u7406\u5C64\u3002"), hist === null && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint"
-  }, "\u8F09\u5165\u4E2D\u2026"), hist && hist.length === 0 && /*#__PURE__*/React.createElement("div", {
-    className: "pwd-tr-hint"
-  }, "\u6C92\u6709\u5B78\u8CBB\u8A18\u9304"), hist && hist.map(h => /*#__PURE__*/React.createElement("div", {
-    key: h.row,
-    className: "pwd-tr-row",
-    style: {
-      justifyContent: 'space-between'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "pwd-tr-sub"
-  }, h.date, " ", h.svc.replace('學院學期費', ''), " $", Number(h.amount).toLocaleString(), "\uFF08", h.pay, "\uFF09"), h.canCancel ? /*#__PURE__*/React.createElement("button", {
-    className: "pwd-mgr-lock",
-    disabled: busy,
-    onClick: () => cancelTuition(h)
-  }, "\u53D6\u6D88\u7E8C\u5831") : /*#__PURE__*/React.createElement("span", {
-    className: "pwd-tr-sub"
-  }, h.reason)))));
+    const blocked = cats.filter(c => !c.ok);
+    return (React.createElement("div", { className: "pwd-card pwd-block" },
+        React.createElement("div", { className: "pwd-eyebrow" }, "\uD83D\uDCB0 \u5B78\u8CBB\u6536\u5165"),
+        React.createElement("div", { className: "pwd-tr-hint" }, "\u9078\u64C7\u5B78\u751F \u2192 \u9078\u64C7\u5831\u540D\u985E\u5225 \u2192 \u78BA\u8A8D\u5BE6\u6536\u91D1\u984D \u2192 \u9078\u64C7\u4ED8\u6B3E\u65B9\u5F0F\uFF08\u5982\u9700\u8981\uFF0C\u9078\u64C7\u92B7\u552E\u5C0E\u5E2B\uFF09\u3002\u7CFB\u7D71\u5C07\u81EA\u52D5\u5BEB\u5165\u6536\u5165\u8A18\u9304\u3001\u589E\u52A0\u5802\u6578\u3001\u8A08\u7B97\u6709\u6548\u671F\u53CA\u4F63\u91D1\u6B78\u5C6C\uFF0C\u6BCB\u9808\u53E6\u884C\u4EBA\u624B\u8F38\u5165\u3002"),
+        err && React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-danger)', whiteSpace: 'pre-line' } }, err),
+        msg && React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-navy-deep)', whiteSpace: 'pre-line' } }, msg),
+        welcome && (React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-navy-deep)' } },
+            "\uD83C\uDF93 ",
+            welcome.dog,
+            " \u662F\u65B0\u751F\uFF0C\u5C08\u5C6C\u9801\u5DF2\u958B\u901A\u3002\u8ACB\u4ECA\u665A\u5C07\u6B61\u8FCE\u8A0A\u606F WhatsApp \u7D66\u5BB6\u9577\uFF1A",
+            ' ',
+            React.createElement("button", { className: "pwd-la-confirm", onClick: () => copyWelcome(welcome) }, welcome.copied ? '✓ 已複製' : '📋 複製歡迎訊息'))),
+        list === null && !err && React.createElement("div", { className: "pwd-tr-hint" }, "\u5B78\u751F\u540D\u55AE\u8F09\u5165\u4E2D\u2026"),
+        !sel && list !== null && (React.createElement(React.Fragment, null,
+            React.createElement("input", { className: "pwd-tr-input", style: { width: '100%', marginTop: 10 }, placeholder: "\u641C\u5C0B\u72D7\u540D\uFF0F\u5BB6\u9577\uFF0F\u96FB\u8A71", value: q, onChange: e => setQ(e.target.value) }),
+            hits.map(s => (React.createElement("button", { key: s.phone + s.dog, className: "pwd-mgr-navbtn", style: { display: 'block', width: '100%', textAlign: 'left', marginTop: 6 }, onClick: () => pick(s) },
+                React.createElement("b", null, s.dog),
+                " \u00B7 ",
+                s.owner,
+                " \u00B7 ",
+                s.phone))),
+            qq && hits.length === 0 && React.createElement("div", { className: "pwd-tr-hint" }, "\u627E\u4E0D\u5230\u76F8\u95DC\u8A18\u9304\u3002\u65B0\u751F\u9808\u5148\u5EFA\u7ACB\u5BA2\u6236\u8CC7\u6599\uFF0C\u65B9\u53EF\u8F38\u5165\u5B78\u8CBB\u3002"))),
+        sel && (React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "pwd-tr-hint", style: { marginTop: 10 } },
+                React.createElement("b", null, sel.dog),
+                "\uFF08",
+                sel.owner,
+                " \u00B7 ",
+                sel.phone,
+                "\uFF09",
+                React.createElement("br", null),
+                "S1 \u5C1A\u9918 ",
+                sel.s1Left,
+                "\uFF0F",
+                sel.s1Total,
+                " \u5802",
+                sel.expiry ? ' · 到期 ' + sel.expiry : '',
+                sel.s2Total > 0 ? ' · S2 尚餘 ' + sel.s2Left + '／' + sel.s2Total : '',
+                React.createElement("br", null),
+                "\u4E0A\u4E00\u6B21\u5B78\u8CBB\uFF1A",
+                sel.last ? sel.last.date + ' ' + sel.last.svc + ' $' + Number(sel.last.amount).toLocaleString() : '沒有記錄',
+                React.createElement("br", null),
+                "\u8A66\u5802\uFF1A",
+                sel.trialDate || '沒有記錄',
+                ' ',
+                React.createElement("button", { className: "pwd-mgr-lock", onClick: reset }, "\u66F4\u63DB\u5B78\u751F")),
+            React.createElement("div", { className: "pwd-tr-sub", style: { marginTop: 6 } }, "\u5831\u540D\u985E\u5225\uFF08\u7CFB\u7D71\u5DF2\u6309\u8A18\u9304\u9810\u9078\uFF09"),
+            React.createElement("div", { className: "pwd-tuit-cats" }, cats.map(c => (React.createElement("button", { key: c.key, className: 'pwd-tuit-cat' + (type === c.key ? ' on' : '') + (c.ok ? '' : ' off'), disabled: !c.ok, onClick: () => chooseType(c) },
+                React.createElement("b", null, c.label),
+                React.createElement("span", null,
+                    c.lessons,
+                    " \u5802 \u00B7 ",
+                    c.price > 0 ? '$' + Number(c.price).toLocaleString() : '跟原價'))))),
+            blocked.length > 0 && (React.createElement("div", { className: "pwd-tr-sub", style: { whiteSpace: 'pre-line' } }, '灰色選項唔適用：\n' + blocked.map(c => '· ' + c.label + '：' + c.why).join('\n'))),
+            React.createElement("div", { className: "pwd-tr-row", style: { marginTop: 10 } },
+                React.createElement("input", { className: "pwd-tr-input", type: "number", inputMode: "decimal", placeholder: "\u5BE6\u6536\u91D1\u984D $", value: amount, onChange: e => setAmount(e.target.value) }),
+                React.createElement("select", { className: "pwd-monthsel", value: pay, onChange: e => setPay(e.target.value) },
+                    React.createElement("option", { value: "" }, "\u4ED8\u6B3E\u65B9\u5F0F"),
+                    pays.map(x => React.createElement("option", { key: x, value: x }, x)))),
+            cat && (React.createElement("div", { className: "pwd-tr-sub" }, cat.key === 'S1_TRIAL_NOW' || cat.key === 'S1_TRIAL_48' ? '已自動填入（$5,599 扣減試堂費 $499），可修改。'
+                : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動帶出第一次報讀嘅原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
+                    : '已按類別自動填入，可修改。')),
+            React.createElement("div", { className: "pwd-tr-row" },
+                React.createElement("input", { className: "pwd-tr-input", type: "date", value: date, onChange: e => setDate(e.target.value) }),
+                React.createElement("span", { className: "pwd-tr-sub" }, "\u7E73\u8CBB\u65E5\u671F")),
+            needSeller && (React.createElement("div", { className: "pwd-tr-row" },
+                React.createElement("select", { className: "pwd-monthsel", value: seller, onChange: e => setSeller(e.target.value) },
+                    React.createElement("option", { value: "" }, "\u92B7\u552E\u5C0E\u5E2B\uFF08\u5FC5\u586B\uFF09"),
+                    sellers.map(x => React.createElement("option", { key: x.id, value: x.id }, x.name))))),
+            amt > 0 && (amt < TUITION_LOW || amt > TUITION_HIGH) && React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-danger)' } },
+                "\u26A0\uFE0F \u91D1\u984D $",
+                amt.toLocaleString(),
+                " \u8207\u4E00\u822C\u6536\u8CBB\u5DEE\u8DDD\u8F03\u5927\uFF0C\u8ACB\u518D\u6B21\u6838\u5C0D"),
+            cat && (React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-navy-deep)' } },
+                React.createElement("b", null, "\u5C07\u5BEB\u5165\uFF1A"),
+                cat.svc,
+                " $",
+                amt > 0 ? amt.toLocaleString() : '—',
+                React.createElement("br", null),
+                cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1',
+                " \u5C1A\u9918 +",
+                cat.lessons,
+                " \u5802 \u00B7 \u6709\u6548\u671F\u7531\u7B2C\u4E00\u5802\u8D77\u8A08 3 \u500B\u6708",
+                React.createElement("br", null),
+                "\u4F63\u91D1\uFF1A",
+                TUITION_COMM_TEXT[cat.comm])),
+            React.createElement("div", { className: "pwd-club-formacts" },
+                React.createElement("span", { className: "pwd-tr-sub" }, cat ? cat.svc : '請選擇報名類別'),
+                React.createElement("button", { className: "pwd-la-confirm", disabled: !canSubmit, onClick: () => submit(false) }, busy ? '處理中…' : '確認記錄')),
+            React.createElement("div", { className: "pwd-tr-hint", style: { marginTop: 14 } },
+                React.createElement("b", null, "\u5B78\u8CBB\u8A18\u9304"),
+                "\uFF1A\u53EA\u9650\u4EE5\u5957\u7968\u4ED8\u6B3E\u7684\u7E8C\u5831\u53EF\u4EE5\u53D6\u6D88\uFF08\u9000\u56DE\u5957\u7968\uFF09\uFF1B\u5176\u4ED6\u4ED8\u6B3E\u65B9\u5F0F\u4E0D\u8A2D\u9000\u6B3E\uFF0C\u5982\u6709\u7279\u6B8A\u60C5\u6CC1\u4EA4\u7BA1\u7406\u5C64\u3002"),
+            hist === null && React.createElement("div", { className: "pwd-tr-hint" }, "\u8F09\u5165\u4E2D\u2026"),
+            hist && hist.length === 0 && React.createElement("div", { className: "pwd-tr-hint" }, "\u6C92\u6709\u5B78\u8CBB\u8A18\u9304"),
+            hist && hist.map(h => (React.createElement("div", { key: h.row, className: "pwd-tr-row", style: { justifyContent: 'space-between' } },
+                React.createElement("span", { className: "pwd-tr-sub" },
+                    h.date,
+                    " ",
+                    h.svc.replace('學院學期費', ''),
+                    " $",
+                    Number(h.amount).toLocaleString(),
+                    "\uFF08",
+                    h.pay,
+                    "\uFF09"),
+                h.canCancel
+                    ? React.createElement("button", { className: "pwd-mgr-lock", disabled: busy, onClick: () => cancelTuition(h) }, "\u53D6\u6D88\u7E8C\u5831")
+                    : React.createElement("span", { className: "pwd-tr-sub" }, h.reason))))))));
 }
 
 // ── 校服收入（2026-11-10 Erica 批）──

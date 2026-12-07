@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-11-26c';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-07a';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -3200,20 +3200,40 @@ function CleanCheckSummary() {
   );
 }
 
-// ── 收學費（2026-11-05 Erica 批）──
-// 揀學生 → 揀類型 → 輸入實收金額 → 揀付款方式 → 確認。
-// 電話／狗名由 Profile 帶出；寫入收入記錄後系統自動加堂、計有效期、計消費、扣套票。
+// ── 收學費（2026-11-05 Erica 批；2026-12-07 改六類報名類別＋銷售導師）──
+// 揀學生 → 揀報名類別（系統預選）→ 確認實收金額（按類別自動填）→ 揀付款方式（如需要，揀銷售導師）→ 確認。
+// 電話／狗名由 Profile 帶出；寫入收入記錄後系統自動加堂、計有效期、計消費、扣套票，
+// 並自動入佣金人數（銷售導師 KPI 新生 +1／續報 +1）。
+// 資格規則同後端 收學費.gs tuitionCatsFor_ 一致（後端儲存時會再驗）。
 // 防錯：① 顯示上一次學費金額做參考 ② 金額 < $1,000 或 > $15,000 要再確認
 const TUITION_LOW = 1000, TUITION_HIGH = 15000;
+const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池' };
+function tuitionDayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+// 按繳費日期重新判斷試堂類別（改日期都即時更新）
+function tuitionCatsAt(sel, date) {
+  if (!sel || !sel.cats) return [];
+  const td = sel.trialDate || '';
+  const gap = td ? tuitionDayDiff(td, date) : null;
+  return sel.cats.map(c => {
+    if (c.key !== 'S1_TRIAL_NOW' && c.key !== 'S1_TRIAL_48') return c;
+    const inWin = td && (c.key === 'S1_TRIAL_NOW' ? gap === 0 : gap >= 0 && gap <= 2);
+    const ok = !sel.hasS1 && !!inWin;
+    const why = sel.hasS1 ? '已有 S1 學期記錄' : !td ? '沒有試堂記錄'
+      : c.key === 'S1_TRIAL_NOW' ? '要試堂當日即場報名（試堂日 ' + td + '）' : '已超過試堂後 48 小時（試堂日 ' + td + '）';
+    return Object.assign({}, c, { ok: ok, why: ok ? '' : why });
+  });
+}
 function MgrTuition() {
   const [list, setList] = useState(null);
   const [types, setTypes] = useState({});
   const [pays, setPays] = useState([]);
+  const [sellers, setSellers] = useState([]);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(null);
   const [type, setType] = useState('');
   const [amount, setAmount] = useState('');
   const [pay, setPay] = useState('');
+  const [seller, setSeller] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -3224,7 +3244,7 @@ function MgrTuition() {
   async function load() {
     try {
       const r = await pwApi('tuitionStudents');
-      if (r.ok) { setList(r.items); setTypes(r.types || {}); setPays(r.pays || []); }
+      if (r.ok) { setList(r.items); setTypes(r.types || {}); setPays(r.pays || []); setSellers(r.sellers || []); }
       else setErr(r.error || '學生名單載入失敗');
     } catch (e) { setErr('網絡錯誤：' + (e.message || e)); }
   }
@@ -3234,16 +3254,37 @@ function MgrTuition() {
   const hits = !list || !qq ? [] : list.filter(s =>
     s.dog.toLowerCase().indexOf(qq) >= 0 || s.owner.toLowerCase().indexOf(qq) >= 0 || s.phone.replace(/\D/g, '').indexOf(qq.replace(/\D/g, '') || '§') >= 0
   ).slice(0, 8);
+  const cats = tuitionCatsAt(sel, date);
+  const cat = cats.filter(c => c.key === type)[0] || null;
   const amt = Number(amount);
-  const canSubmit = sel && type && amt > 0 && pay && !busy;
+  const needSeller = !!(cat && cat.comm === 'seller');
+  const canSubmit = sel && cat && cat.ok && amt > 0 && pay && (!needSeller || seller) && !busy;
+
+  // 揀類別：金額跟類別自動填（店長可改）
+  function chooseType(c) {
+    if (!c || !c.ok) return;
+    setType(c.key); setAmount(c.price > 0 ? String(c.price) : ''); if (c.comm !== 'seller') setSeller('');
+  }
+  // 改繳費日期後，原本揀嘅類別唔再適用 → 改揀第一個適用嘅
+  useEffect(() => {
+    if (!sel || !type) return;
+    const cs = tuitionCatsAt(sel, date);
+    const cur = cs.filter(c => c.key === type)[0];
+    if (cur && !cur.ok) { const f = cs.filter(c => c.ok)[0]; if (f) chooseType(f); else setType(''); }
+  }, [date]);
 
   async function loadHist(s) {
     setHist(null);
     try { const r = await pwApi('tuitionHistory', { phone: s.phone, dog: s.dog }); setHist(r && r.ok ? r.items : []); }
     catch (e) { setHist([]); }
   }
-  function pick(s) { setSel(s); setQ(''); setMsg(''); setErr(''); setWelcome(null); loadHist(s); }
-  function reset() { setSel(null); setType(''); setAmount(''); setPay(''); setHist(null); }
+  function pick(s) {
+    setSel(s); setQ(''); setMsg(''); setErr(''); setWelcome(null); setSeller(''); loadHist(s);
+    const cs = tuitionCatsAt(s, date);
+    const sug = cs.filter(c => c.key === s.suggest && c.ok)[0] || cs.filter(c => c.ok)[0];
+    if (sug) { setType(sug.key); setAmount(sug.price > 0 ? String(sug.price) : ''); } else { setType(''); setAmount(''); }
+  }
+  function reset() { setSel(null); setType(''); setAmount(''); setPay(''); setSeller(''); setHist(null); }
   // [2026-11-10] 文字跟「訊息範本／11 學生專屬頁開通.txt」；改範本要同步改呢度
   async function copyWelcome(w) {
     const text = '您好！' + w.dog + '的「學院學生專屬頁」已經開通了 🎓\n\n👉 ' + w.url + '\n\n' +
@@ -3279,16 +3320,17 @@ function MgrTuition() {
         !window.confirm('金額 $' + amt.toLocaleString() + (amt < TUITION_LOW ? ' 低於 $' + TUITION_LOW.toLocaleString() : ' 高於 $' + TUITION_HIGH.toLocaleString()) + '，請確認金額無誤。')) return;
     setBusy(true); setMsg(''); setErr(''); setWelcome(null);
     try {
-      const r = await pwApi('tuitionSave', { phone: sel.phone, dog: sel.dog, type, amount: amt, pay, date, force: force ? '1' : '' });
+      const r = await pwApi('tuitionSave', { phone: sel.phone, dog: sel.dog, type, amount: amt, pay, date, seller: needSeller ? seller : '', force: force ? '1' : '' });
       if (r && r.ok === false && r.dup) {
         setBusy(false);
         if (window.confirm(r.error)) return submit(true);
         return;
       }
       if (!r || r.ok === false) { setErr((r && r.error) || '儲存失敗（未寫入）'); }
-      else if (!r.synced) { setErr(r.warn); reset(); load(); }
+      else if (!r.synced) { setErr(r.warn + (r.kpiNote ? '\n' + r.kpiNote : '')); reset(); load(); }
       else {
         setMsg('✓ 已記錄：' + sel.dog + ' ' + (types[type] || type) + ' $' + amt.toLocaleString() + '（' + pay + '）。堂數及有效期已自動更新。' +
+          (r.kpiNote ? '\n佣金：' + r.kpiNote : '') +
           (r.studentErr ? '\n⚠️ 學生專屬頁連結未能產生（' + r.studentErr + '），請通知管理層。' : ''));
         if (r.studentNew && r.studentUrl) setWelcome({ dog: sel.dog, url: r.studentUrl, copied: false });
         reset(); load();
@@ -3297,11 +3339,12 @@ function MgrTuition() {
     setBusy(false);
   }
 
+  const blocked = cats.filter(c => !c.ok);
   return (
     <div className="pwd-card pwd-block">
       <div className="pwd-eyebrow">💰 學費收入</div>
-      <div className="pwd-tr-hint">選擇學生 → 選擇類型 → 輸入實收金額 → 選擇付款方式。系統將自動寫入收入記錄、增加堂數及計算有效期，毋須另行人手輸入。</div>
-      {err && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)' }}>{err}</div>}
+      <div className="pwd-tr-hint">選擇學生 → 選擇報名類別 → 確認實收金額 → 選擇付款方式（如需要，選擇銷售導師）。系統將自動寫入收入記錄、增加堂數、計算有效期及佣金歸屬，毋須另行人手輸入。</div>
+      {err && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)', whiteSpace: 'pre-line' }}>{err}</div>}
       {msg && <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)', whiteSpace: 'pre-line' }}>{msg}</div>}
       {welcome && (
         <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)' }}>
@@ -3328,14 +3371,24 @@ function MgrTuition() {
           <div className="pwd-tr-hint" style={{ marginTop: 10 }}>
             <b>{sel.dog}</b>（{sel.owner} · {sel.phone}）<br />
             S1 尚餘 {sel.s1Left}／{sel.s1Total} 堂{sel.expiry ? ' · 到期 ' + sel.expiry : ''}{sel.s2Total > 0 ? ' · S2 尚餘 ' + sel.s2Left + '／' + sel.s2Total : ''}<br />
-            上一次學費：{sel.last ? sel.last.date + ' ' + sel.last.svc + ' $' + Number(sel.last.amount).toLocaleString() : '沒有記錄'}
+            上一次學費：{sel.last ? sel.last.date + ' ' + sel.last.svc + ' $' + Number(sel.last.amount).toLocaleString() : '沒有記錄'}<br />
+            試堂：{sel.trialDate || '沒有記錄'}
             {' '}<button className="pwd-mgr-lock" onClick={reset}>更換學生</button>
           </div>
-          <div className="pwd-view-toggle" style={{ marginTop: 10 }}>
-            {['S1_OPEN', 'S1', 'S2'].filter(k => types[k]).concat(Object.keys(types).filter(k => ['S1_OPEN', 'S1', 'S2'].indexOf(k) < 0)).map(k => (
-              <button key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{types[k].replace('學院學期費', '')}</button>
+          <div className="pwd-tr-sub" style={{ marginTop: 6 }}>報名類別（系統已按記錄預選）</div>
+          <div className="pwd-tuit-cats">
+            {cats.map(c => (
+              <button key={c.key} className={'pwd-tuit-cat' + (type === c.key ? ' on' : '') + (c.ok ? '' : ' off')} disabled={!c.ok} onClick={() => chooseType(c)}>
+                <b>{c.label}</b>
+                <span>{c.lessons} 堂 · {c.price > 0 ? '$' + Number(c.price).toLocaleString() : '跟原價'}</span>
+              </button>
             ))}
           </div>
+          {blocked.length > 0 && (
+            <div className="pwd-tr-sub" style={{ whiteSpace: 'pre-line' }}>
+              {'灰色選項唔適用：\n' + blocked.map(c => '· ' + c.label + '：' + c.why).join('\n')}
+            </div>
+          )}
           <div className="pwd-tr-row" style={{ marginTop: 10 }}>
             <input className="pwd-tr-input" type="number" inputMode="decimal" placeholder="實收金額 $" value={amount} onChange={e => setAmount(e.target.value)} />
             <select className="pwd-monthsel" value={pay} onChange={e => setPay(e.target.value)}>
@@ -3343,13 +3396,35 @@ function MgrTuition() {
               {pays.map(x => <option key={x} value={x}>{x}</option>)}
             </select>
           </div>
+          {cat && (
+            <div className="pwd-tr-sub">
+              {cat.key === 'S1_TRIAL_NOW' || cat.key === 'S1_TRIAL_48' ? '已自動填入（$5,599 扣減試堂費 $499），可修改。'
+                : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動帶出第一次報讀嘅原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
+                : '已按類別自動填入，可修改。'}
+            </div>
+          )}
           <div className="pwd-tr-row">
             <input className="pwd-tr-input" type="date" value={date} onChange={e => setDate(e.target.value)} />
             <span className="pwd-tr-sub">繳費日期</span>
           </div>
+          {needSeller && (
+            <div className="pwd-tr-row">
+              <select className="pwd-monthsel" value={seller} onChange={e => setSeller(e.target.value)}>
+                <option value="">銷售導師（必填）</option>
+                {sellers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            </div>
+          )}
           {amt > 0 && (amt < TUITION_LOW || amt > TUITION_HIGH) && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)' }}>⚠️ 金額 ${amt.toLocaleString()} 與一般收費差距較大，請再次核對</div>}
+          {cat && (
+            <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)' }}>
+              <b>將寫入：</b>{cat.svc} ${amt > 0 ? amt.toLocaleString() : '—'}<br />
+              {cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1'} 尚餘 +{cat.lessons} 堂 · 有效期由第一堂起計 3 個月<br />
+              佣金：{TUITION_COMM_TEXT[cat.comm]}
+            </div>
+          )}
           <div className="pwd-club-formacts">
-            <span className="pwd-tr-sub">{type ? (types[type] || '') : '請選擇類型'}</span>
+            <span className="pwd-tr-sub">{cat ? cat.svc : '請選擇報名類別'}</span>
             <button className="pwd-la-confirm" disabled={!canSubmit} onClick={() => submit(false)}>{busy ? '處理中…' : '確認記錄'}</button>
           </div>
           <div className="pwd-tr-hint" style={{ marginTop: 14 }}><b>學費記錄</b>：只限以套票付款的續報可以取消（退回套票）；其他付款方式不設退款，如有特殊情況交管理層。</div>
