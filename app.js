@@ -5872,13 +5872,13 @@ function CleanCheckSummary() {
 }
 
 // ── 收學費（2026-11-05 Erica 批；2026-12-07 改六類報名類別＋銷售導師）──
-// 揀學生 → 揀報名類別（系統預選）→ 確認實收金額（按類別自動填）→ 揀付款方式（如需要，揀銷售導師）→ 確認。
+// 揀學生 → 揀報名類別或月費（系統預選）→ 確認實收金額（按類別自動填）→ 揀付款方式（如需要，揀銷售導師）→ 確認。
 // 電話／狗名由 Profile 帶出；寫入收入記錄後系統自動加堂、計有效期、計消費、扣套票，
 // 並自動入佣金人數（銷售導師 KPI 新生 +1／續報 +1）。
 // 資格規則同後端 收學費.gs tuitionCatsFor_ 一致（後端儲存時會再驗）。
 // 防錯：① 顯示上一次學費金額做參考 ② 金額 < $1,000 或 > $15,000 要再確認
 const TUITION_LOW = 1000, TUITION_HIGH = 15000;
-const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池' };
+const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池', club: '照會籍提名計（入會獎金＋續會分成）' };
 function tuitionDayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
 // 按繳費日期重新判斷試堂類別（改日期都即時更新）
 function tuitionCatsAt(sel, date) {
@@ -5890,8 +5890,8 @@ function tuitionCatsAt(sel, date) {
         if (c.key !== 'S1_TRIAL_NOW' && c.key !== 'S1_TRIAL_48')
             return c;
         const inWin = td && (c.key === 'S1_TRIAL_NOW' ? gap === 0 : gap >= 0 && gap <= 2);
-        const ok = !sel.hasS1 && !!inWin;
-        const why = sel.hasS1 ? '已有 S1 學期記錄' : !td ? '沒有試堂記錄'
+        const ok = !sel.hasS1 && !sel.hasS2 && !!inWin;
+        const why = (sel.hasS1 || sel.hasS2) ? '已有學期記錄' : !td ? '沒有試堂記錄'
             : c.key === 'S1_TRIAL_NOW' ? '要試堂當日即場報名（試堂日 ' + td + '）' : '已超過試堂後 48 小時（試堂日 ' + td + '）';
         return Object.assign({}, c, { ok: ok, why: ok ? '' : why });
     });
@@ -6074,10 +6074,13 @@ function MgrTuition() {
         }
         setBusy(false);
     }
-    const blocked = cats.filter(c => !c.ok);
+    const blocked = cats.filter(c => !c.ok && c.comm !== 'club');
+    const catBtn = c => (React.createElement("button", { key: c.key, className: 'pwd-tuit-cat' + (type === c.key ? ' on' : '') + (c.ok ? '' : ' off'), disabled: !c.ok, onClick: () => chooseType(c) },
+        React.createElement("b", null, c.label),
+        React.createElement("span", null, c.comm === 'club' ? (c.lessons === '無限' ? '無限堂' : '每月 ' + c.lessons + ' 堂') + ' · $' + Number(c.price).toLocaleString() + '/月' : c.lessons + ' 堂 · ' + (c.price > 0 ? '$' + Number(c.price).toLocaleString() : '跟原價'))));
     return (React.createElement("div", { className: "pwd-card pwd-block" },
         React.createElement("div", { className: "pwd-eyebrow" }, "\uD83D\uDCB0 \u5B78\u8CBB\u6536\u5165"),
-        React.createElement("div", { className: "pwd-tr-hint" }, "\u9078\u64C7\u5B78\u751F \u2192 \u9078\u64C7\u5831\u540D\u985E\u5225 \u2192 \u78BA\u8A8D\u5BE6\u6536\u91D1\u984D \u2192 \u9078\u64C7\u4ED8\u6B3E\u65B9\u5F0F\uFF08\u5982\u9700\u8981\uFF0C\u9078\u64C7\u92B7\u552E\u5C0E\u5E2B\uFF09\u3002\u7CFB\u7D71\u5C07\u81EA\u52D5\u5BEB\u5165\u6536\u5165\u8A18\u9304\u3001\u589E\u52A0\u5802\u6578\u3001\u8A08\u7B97\u6709\u6548\u671F\u53CA\u4F63\u91D1\u6B78\u5C6C\uFF0C\u6BCB\u9808\u53E6\u884C\u4EBA\u624B\u8F38\u5165\u3002"),
+        React.createElement("div", { className: "pwd-tr-hint" }, "\u9078\u64C7\u5B78\u751F \u2192 \u9078\u64C7\u5831\u540D\u985E\u5225\u6216\u6708\u8CBB \u2192 \u78BA\u8A8D\u5BE6\u6536\u91D1\u984D \u2192 \u9078\u64C7\u4ED8\u6B3E\u65B9\u5F0F\uFF08\u5982\u9700\u8981\uFF0C\u9078\u64C7\u92B7\u552E\u5C0E\u5E2B\uFF09\u3002\u7CFB\u7D71\u5C07\u81EA\u52D5\u5BEB\u5165\u6536\u5165\u8A18\u9304\u3001\u589E\u52A0\u5802\u6578\u3001\u8A08\u7B97\u6709\u6548\u671F\u53CA\u4F63\u91D1\u6B78\u5C6C\uFF0C\u6BCB\u9808\u53E6\u884C\u4EBA\u624B\u8F38\u5165\u3002"),
         err && React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-danger)', whiteSpace: 'pre-line' } }, err),
         msg && React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-navy-deep)', whiteSpace: 'pre-line' } }, msg),
         welcome && (React.createElement("div", { className: "pwd-tr-hint", style: { color: 'var(--pw-navy-deep)' } },
@@ -6120,13 +6123,15 @@ function MgrTuition() {
                 sel.trialDate || '沒有記錄',
                 ' ',
                 React.createElement("button", { className: "pwd-mgr-lock", onClick: reset }, "\u66F4\u63DB\u5B78\u751F")),
-            React.createElement("div", { className: "pwd-tr-sub", style: { marginTop: 6 } }, "\u5831\u540D\u985E\u5225\uFF08\u7CFB\u7D71\u5DF2\u6309\u8A18\u9304\u9810\u9078\uFF09"),
-            React.createElement("div", { className: "pwd-tuit-cats" }, cats.map(c => (React.createElement("button", { key: c.key, className: 'pwd-tuit-cat' + (type === c.key ? ' on' : '') + (c.ok ? '' : ' off'), disabled: !c.ok, onClick: () => chooseType(c) },
-                React.createElement("b", null, c.label),
-                React.createElement("span", null,
-                    c.lessons,
-                    " \u5802 \u00B7 ",
-                    c.price > 0 ? '$' + Number(c.price).toLocaleString() : '跟原價'))))),
+            React.createElement("div", { className: "pwd-tr-sub", style: { marginTop: 6 } }, "\u5B78\u671F\uFF08\u7CFB\u7D71\u5DF2\u6309\u8A18\u9304\u9810\u9078\uFF09"),
+            React.createElement("div", { className: "pwd-tuit-cats" }, cats.filter(c => c.comm !== 'club').map(catBtn)),
+            sel.oldClub
+                ? React.createElement(React.Fragment, null,
+                    React.createElement("div", { className: "pwd-tr-sub" }, "\u6708\u8CBB \u00B7 \u820A\u7248\uFF08\u820A\u6703\u54E1\uFF09"),
+                    React.createElement("div", { className: "pwd-tuit-cats" }, cats.filter(c => c.group === 'clubOld').map(catBtn)))
+                : React.createElement(React.Fragment, null,
+                    React.createElement("div", { className: "pwd-tr-sub" }, "\u6708\u8CBB \u00B7 \u65B0\u7248\uFF082026 \u5E74 11 \u6708\u8D77\uFF09"),
+                    React.createElement("div", { className: "pwd-tuit-cats" }, cats.filter(c => c.group === 'club').map(catBtn))),
             blocked.length > 0 && (React.createElement("div", { className: "pwd-tr-sub", style: { whiteSpace: 'pre-line' } }, '灰色選項唔適用：\n' + blocked.map(c => '· ' + c.label + '：' + c.why).join('\n'))),
             React.createElement("div", { className: "pwd-tr-row", style: { marginTop: 10 } },
                 React.createElement("input", { className: "pwd-tr-input", type: "number", inputMode: "decimal", placeholder: "\u5BE6\u6536\u91D1\u984D $", value: amount, onChange: e => setAmount(e.target.value) }),
@@ -6135,7 +6140,8 @@ function MgrTuition() {
                     pays.map(x => React.createElement("option", { key: x, value: x }, x)))),
             cat && (React.createElement("div", { className: "pwd-tr-sub" }, cat.key === 'S1_TRIAL_NOW' || cat.key === 'S1_TRIAL_48' ? '已自動填入（$5,599 扣減試堂費 $499），可修改。'
                 : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動帶出第一次報讀嘅原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
-                    : '已按類別自動填入，可修改。')),
+                    : cat.comm === 'club' ? '已按月費級別自動填入，可修改。月費唔使揀導師，佣金照會籍提名計。'
+                        : '已按類別自動填入，可修改。')),
             React.createElement("div", { className: "pwd-tr-row" },
                 React.createElement("input", { className: "pwd-tr-input", type: "date", value: date, onChange: e => setDate(e.target.value) }),
                 React.createElement("span", { className: "pwd-tr-sub" }, "\u7E73\u8CBB\u65E5\u671F")),
@@ -6153,10 +6159,7 @@ function MgrTuition() {
                 " $",
                 amt > 0 ? amt.toLocaleString() : '—',
                 React.createElement("br", null),
-                cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1',
-                " \u5C1A\u9918 +",
-                cat.lessons,
-                " \u5802 \u00B7 \u6709\u6548\u671F\u7531\u7B2C\u4E00\u5802\u8D77\u8A08 3 \u500B\u6708",
+                cat.comm === 'club' ? (cat.lessons === '無限' ? '每月無限堂' : '每月 ' + cat.lessons + ' 堂') + '（會員配額由店長開會員時設定）' : cat.key === 'S12_NEW' ? 'S1 +10 堂（含送 1 堂）、S2 +4 堂 · 有效期由第一堂起計 3 個月' : (cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1') + ' 尚餘 +' + cat.lessons + ' 堂 · 有效期由第一堂起計 3 個月',
                 React.createElement("br", null),
                 "\u4F63\u91D1\uFF1A",
                 TUITION_COMM_TEXT[cat.comm])),

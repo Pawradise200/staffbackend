@@ -3201,13 +3201,13 @@ function CleanCheckSummary() {
 }
 
 // ── 收學費（2026-11-05 Erica 批；2026-12-07 改六類報名類別＋銷售導師）──
-// 揀學生 → 揀報名類別（系統預選）→ 確認實收金額（按類別自動填）→ 揀付款方式（如需要，揀銷售導師）→ 確認。
+// 揀學生 → 揀報名類別或月費（系統預選）→ 確認實收金額（按類別自動填）→ 揀付款方式（如需要，揀銷售導師）→ 確認。
 // 電話／狗名由 Profile 帶出；寫入收入記錄後系統自動加堂、計有效期、計消費、扣套票，
 // 並自動入佣金人數（銷售導師 KPI 新生 +1／續報 +1）。
 // 資格規則同後端 收學費.gs tuitionCatsFor_ 一致（後端儲存時會再驗）。
 // 防錯：① 顯示上一次學費金額做參考 ② 金額 < $1,000 或 > $15,000 要再確認
 const TUITION_LOW = 1000, TUITION_HIGH = 15000;
-const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池' };
+const TUITION_COMM_TEXT = { seller: '個人銷售佣金（歸銷售導師）', none: '冇銷售佣金', pool: '入導師佣金池', club: '照會籍提名計（入會獎金＋續會分成）' };
 function tuitionDayDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
 // 按繳費日期重新判斷試堂類別（改日期都即時更新）
 function tuitionCatsAt(sel, date) {
@@ -3217,8 +3217,8 @@ function tuitionCatsAt(sel, date) {
   return sel.cats.map(c => {
     if (c.key !== 'S1_TRIAL_NOW' && c.key !== 'S1_TRIAL_48') return c;
     const inWin = td && (c.key === 'S1_TRIAL_NOW' ? gap === 0 : gap >= 0 && gap <= 2);
-    const ok = !sel.hasS1 && !!inWin;
-    const why = sel.hasS1 ? '已有 S1 學期記錄' : !td ? '沒有試堂記錄'
+    const ok = !sel.hasS1 && !sel.hasS2 && !!inWin;
+    const why = (sel.hasS1 || sel.hasS2) ? '已有學期記錄' : !td ? '沒有試堂記錄'
       : c.key === 'S1_TRIAL_NOW' ? '要試堂當日即場報名（試堂日 ' + td + '）' : '已超過試堂後 48 小時（試堂日 ' + td + '）';
     return Object.assign({}, c, { ok: ok, why: ok ? '' : why });
   });
@@ -3339,11 +3339,17 @@ function MgrTuition() {
     setBusy(false);
   }
 
-  const blocked = cats.filter(c => !c.ok);
+  const blocked = cats.filter(c => !c.ok && c.comm !== 'club');
+  const catBtn = c => (
+    <button key={c.key} className={'pwd-tuit-cat' + (type === c.key ? ' on' : '') + (c.ok ? '' : ' off')} disabled={!c.ok} onClick={() => chooseType(c)}>
+      <b>{c.label}</b>
+      <span>{c.comm === 'club' ? (c.lessons === '無限' ? '無限堂' : '每月 ' + c.lessons + ' 堂') + ' · $' + Number(c.price).toLocaleString() + '/月' : c.lessons + ' 堂 · ' + (c.price > 0 ? '$' + Number(c.price).toLocaleString() : '跟原價')}</span>
+    </button>
+  );
   return (
     <div className="pwd-card pwd-block">
       <div className="pwd-eyebrow">💰 學費收入</div>
-      <div className="pwd-tr-hint">選擇學生 → 選擇報名類別 → 確認實收金額 → 選擇付款方式（如需要，選擇銷售導師）。系統將自動寫入收入記錄、增加堂數、計算有效期及佣金歸屬，毋須另行人手輸入。</div>
+      <div className="pwd-tr-hint">選擇學生 → 選擇報名類別或月費 → 確認實收金額 → 選擇付款方式（如需要，選擇銷售導師）。系統將自動寫入收入記錄、增加堂數、計算有效期及佣金歸屬，毋須另行人手輸入。</div>
       {err && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)', whiteSpace: 'pre-line' }}>{err}</div>}
       {msg && <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)', whiteSpace: 'pre-line' }}>{msg}</div>}
       {welcome && (
@@ -3375,15 +3381,13 @@ function MgrTuition() {
             試堂：{sel.trialDate || '沒有記錄'}
             {' '}<button className="pwd-mgr-lock" onClick={reset}>更換學生</button>
           </div>
-          <div className="pwd-tr-sub" style={{ marginTop: 6 }}>報名類別（系統已按記錄預選）</div>
-          <div className="pwd-tuit-cats">
-            {cats.map(c => (
-              <button key={c.key} className={'pwd-tuit-cat' + (type === c.key ? ' on' : '') + (c.ok ? '' : ' off')} disabled={!c.ok} onClick={() => chooseType(c)}>
-                <b>{c.label}</b>
-                <span>{c.lessons} 堂 · {c.price > 0 ? '$' + Number(c.price).toLocaleString() : '跟原價'}</span>
-              </button>
-            ))}
-          </div>
+          <div className="pwd-tr-sub" style={{ marginTop: 6 }}>學期（系統已按記錄預選）</div>
+          <div className="pwd-tuit-cats">{cats.filter(c => c.comm !== 'club').map(catBtn)}</div>
+          {sel.oldClub
+            ? <><div className="pwd-tr-sub">月費 · 舊版（舊會員）</div>
+                <div className="pwd-tuit-cats">{cats.filter(c => c.group === 'clubOld').map(catBtn)}</div></>
+            : <><div className="pwd-tr-sub">月費 · 新版（2026 年 11 月起）</div>
+                <div className="pwd-tuit-cats">{cats.filter(c => c.group === 'club').map(catBtn)}</div></>}
           {blocked.length > 0 && (
             <div className="pwd-tr-sub" style={{ whiteSpace: 'pre-line' }}>
               {'灰色選項唔適用：\n' + blocked.map(c => '· ' + c.label + '：' + c.why).join('\n')}
@@ -3400,6 +3404,7 @@ function MgrTuition() {
             <div className="pwd-tr-sub">
               {cat.key === 'S1_TRIAL_NOW' || cat.key === 'S1_TRIAL_48' ? '已自動填入（$5,599 扣減試堂費 $499），可修改。'
                 : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動帶出第一次報讀嘅原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
+                : cat.comm === 'club' ? '已按月費級別自動填入，可修改。月費唔使揀導師，佣金照會籍提名計。'
                 : '已按類別自動填入，可修改。'}
             </div>
           )}
@@ -3419,7 +3424,7 @@ function MgrTuition() {
           {cat && (
             <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)' }}>
               <b>將寫入：</b>{cat.svc} ${amt > 0 ? amt.toLocaleString() : '—'}<br />
-              {cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1'} 尚餘 +{cat.lessons} 堂 · 有效期由第一堂起計 3 個月<br />
+              {cat.comm === 'club' ? (cat.lessons === '無限' ? '每月無限堂' : '每月 ' + cat.lessons + ' 堂') + '（會員配額由店長開會員時設定）' : cat.key === 'S12_NEW' ? 'S1 +10 堂（含送 1 堂）、S2 +4 堂 · 有效期由第一堂起計 3 個月' : (cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1') + ' 尚餘 +' + cat.lessons + ' 堂 · 有效期由第一堂起計 3 個月'}<br />
               佣金：{TUITION_COMM_TEXT[cat.comm]}
             </div>
           )}
