@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-09a';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-09b';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -3580,6 +3580,59 @@ const SVC_INCOME_TYPES = ['基本美容', '星級美容', '接送服務', '星�
 // [2026-11-26 Erica 批] 單剪指甲：計星級美容、預設 $100（店長可改）
 const SVC_NAIL = '星級美容（單剪指甲）';
 const SVC_INCOME_PAYS = ['轉賬', '信用卡', '現金', '套票'];
+// ════════════════════════════════════════════════════════════════
+//  [2026-12-09 Erica 批] 店長代客預約（酒店）
+//  2026-12-08 起家長預約要用電郵驗證碼，年長家長唔識填表 → 店長喺呢度開「代客預約」：
+//  後端（代客預約.gs）用 INCOME_SYNC_KEY 問 crm-backend 攞一個 30 分鐘有效嘅代客連結，
+//  開酒店預約頁（?st=…）。頁面入電話即帶出客人資料，唔使家長驗證碼；
+//  預約會記低「代預約店長」。電郵必須同客戶記錄一樣（改電郵交管理層）。
+//  action 喺 WRITE_GUARD（要管理密碼）。
+// ════════════════════════════════════════════════════════════════
+function MgrProxyBooking({ staffName }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [link, setLink] = useState('');
+
+  async function open() {
+    setErr(''); setMsg(''); setLink('');
+    const w = window.open('', '_blank');   // 要喺撳掣嗰下開窗，否則 Safari 會擋彈出視窗
+    setBusy(true);
+    try {
+      const r = await pwApi('staffBookingLink', { staff: staffName || '' });
+      if (!r || !r.ok) {
+        if (w) w.close();
+        const raw = (r && r.error) || '未能開啟代客預約';
+        setErr(/未授權/.test(raw) ? '授權過期：請撳「🔒 鎖定」後重新輸入管理密碼，再試一次。' : raw);
+        return;
+      }
+      setLink(r.url);
+      if (w) { w.location.href = r.url; setMsg('已於新分頁開啟代客預約頁（' + (r.ttlMin || 30) + ' 分鐘內有效）。'); }
+      else setMsg('瀏覽器擋咗彈出視窗，請撳下面連結開啟（' + (r.ttlMin || 30) + ' 分鐘內有效）。');
+    } catch (e) {
+      if (w) w.close();
+      setErr('網絡錯誤：' + (e.message || e));
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="pwd-card pwd-block">
+      <div className="pwd-eyebrow">🏨 代客預約（酒店）</div>
+      <div className="pwd-tr-hint">
+        只限家長未能自行網上預約（例如年長家長）時使用。開啟後於預約頁輸入家長電話，毋須家長驗證碼即可帶出資料。
+        <b>電郵須保留客戶記錄上的電郵</b>（家長要更改電郵，交管理層處理）；條款及緊急授權書須先向家長讀出並取得同意才可剔選。
+        預約會記錄由你代預約，其後按平常流程收款及確認。<b>不可將連結轉發給任何人。</b>
+      </div>
+      {err && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)' }}>{err}</div>}
+      {msg && <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)' }}>{msg}</div>}
+      {link && <div className="pwd-tr-hint"><a href={link} target="_blank" rel="noopener">開啟代客預約頁</a></div>}
+      <button className="pwd-la-confirm" style={{ marginTop: 10 }} disabled={busy} onClick={open}>
+        {busy ? '開啟中…' : '開始代客預約'}
+      </button>
+    </div>
+  );
+}
+
 function MgrServiceIncome() {
   const [list, setList] = useState(null);
   const [q, setQ] = useState('');
@@ -4041,7 +4094,7 @@ function CommissionApp() {
         )}
         {/* [2026-11-06 Erica 定] 收學費＋賣套票獨立一個「收入記錄」分頁；只店長／管理層，要管理密碼 */}
         {tab === 'income' && (isManager || isOwner) && (mgrUnlocked
-          ? <><MgrTuition /><MgrUniform /><MgrServiceIncome /><MgrPackageSale /></>
+          ? <><MgrProxyBooking staffName={staff && staff.name} /><MgrTuition /><MgrUniform /><MgrServiceIncome /><MgrPackageSale /></>
           : <ManagerGate onUnlock={unlockMgr} action={isOwner ? 'verifyOwner' : 'verifyMgr'}
               title="收入記錄 · 需要管理密碼" sub="請輸入店長／管理層管理密碼" />)}
         {tab === 'seats' && (

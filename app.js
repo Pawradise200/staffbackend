@@ -1,5 +1,5 @@
 const { useState, useEffect, useRef } = React;
-const APP_VERSION = "v2026-12-09a";
+const APP_VERSION = "v2026-12-09b";
 let PW_KEY = "";
 async function pwApi(action, params = {}) {
   const qs = new URLSearchParams();
@@ -2185,6 +2185,39 @@ function MgrUniform() {
 const SVC_INCOME_TYPES = ["基本美容", "星級美容", "接送服務", "星級美容（單剪指甲）"];
 const SVC_NAIL = "星級美容（單剪指甲）";
 const SVC_INCOME_PAYS = ["轉賬", "信用卡", "現金", "套票"];
+function MgrProxyBooking({ staffName }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [link, setLink] = useState("");
+  async function open() {
+    setErr("");
+    setMsg("");
+    setLink("");
+    const w = window.open("", "_blank");
+    setBusy(true);
+    try {
+      const r = await pwApi("staffBookingLink", { staff: staffName || "" });
+      if (!r || !r.ok) {
+        if (w) w.close();
+        const raw = r && r.error || "未能開啟代客預約";
+        setErr(/未授權/.test(raw) ? "授權過期：請撳「🔒 鎖定」後重新輸入管理密碼，再試一次。" : raw);
+        return;
+      }
+      setLink(r.url);
+      if (w) {
+        w.location.href = r.url;
+        setMsg("已於新分頁開啟代客預約頁（" + (r.ttlMin || 30) + " 分鐘內有效）。");
+      } else setMsg("瀏覽器擋咗彈出視窗，請撳下面連結開啟（" + (r.ttlMin || 30) + " 分鐘內有效）。");
+    } catch (e) {
+      if (w) w.close();
+      setErr("網絡錯誤：" + (e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return /* @__PURE__ */ React.createElement("div", { className: "pwd-card pwd-block" }, /* @__PURE__ */ React.createElement("div", { className: "pwd-eyebrow" }, "🏨 代客預約（酒店）"), /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, "只限家長未能自行網上預約（例如年長家長）時使用。開啟後於預約頁輸入家長電話，毋須家長驗證碼即可帶出資料。", /* @__PURE__ */ React.createElement("b", null, "電郵須保留客戶記錄上的電郵"), "（家長要更改電郵，交管理層處理）；條款及緊急授權書須先向家長讀出並取得同意才可剔選。 預約會記錄由你代預約，其後按平常流程收款及確認。", /* @__PURE__ */ React.createElement("b", null, "不可將連結轉發給任何人。")), err && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { color: "var(--pw-danger)" } }, err), msg && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { color: "var(--pw-navy-deep)" } }, msg), link && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, /* @__PURE__ */ React.createElement("a", { href: link, target: "_blank", rel: "noopener" }, "開啟代客預約頁")), /* @__PURE__ */ React.createElement("button", { className: "pwd-la-confirm", style: { marginTop: 10 }, disabled: busy, onClick: open }, busy ? "開啟中…" : "開始代客預約"));
+}
 function MgrServiceIncome() {
   const [list, setList] = useState(null);
   const [q, setQ] = useState("");
@@ -2575,7 +2608,7 @@ function CommissionApp() {
         PW_KEY = "";
       }
     }
-  ), tab === "owner" && /* @__PURE__ */ React.createElement(OwnerOverview, { month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "ownerStaff" && isOwner && /* @__PURE__ */ React.createElement(OwnerOverview, { view: "staff", month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "income" && (isManager || isOwner) && (mgrUnlocked ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(MgrTuition, null), /* @__PURE__ */ React.createElement(MgrUniform, null), /* @__PURE__ */ React.createElement(MgrServiceIncome, null), /* @__PURE__ */ React.createElement(MgrPackageSale, null)) : /* @__PURE__ */ React.createElement(
+  ), tab === "owner" && /* @__PURE__ */ React.createElement(OwnerOverview, { month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "ownerStaff" && isOwner && /* @__PURE__ */ React.createElement(OwnerOverview, { view: "staff", month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "income" && (isManager || isOwner) && (mgrUnlocked ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(MgrProxyBooking, { staffName: staff && staff.name }), /* @__PURE__ */ React.createElement(MgrTuition, null), /* @__PURE__ */ React.createElement(MgrUniform, null), /* @__PURE__ */ React.createElement(MgrServiceIncome, null), /* @__PURE__ */ React.createElement(MgrPackageSale, null)) : /* @__PURE__ */ React.createElement(
     ManagerGate,
     {
       onUnlock: unlockMgr,
