@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-07c';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-09a';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -175,7 +175,9 @@ const RATES_ACADEMY = [
   { label: '學院新生 · S1', rate: '$500 / 隻', note: '個人歸成交者 · 學院月收入 ≥ $50k 先派' },
   { label: '學院新生 · S2', rate: '$300 / 隻', note: '個人歸成交者 · 學院月收入 ≥ $50k 先派' },
   { label: '學院新生 · S1+S2', rate: '$900 / 隻', note: '個人歸成交者 · 鼓勵 upsell' },
-  { label: '舊生續報 / 升班', rate: '$900 / 個入池', note: '按職級分:初級導師 2/5 · 助教 1/5 · 升班(S1→S2)屬此項,不設個人佣' },
+  { label: '舊生續報 · 單 S1', rate: '$900 / 個入池', note: '按職級分:初級導師 2/5 · 不設個人佣(2026 年 11 月起)' },
+  { label: '舊生續報 · 單 S2(包括升班)', rate: '$500 / 個入池', note: 'S2 由管理層任教 · 按職級分(2026 年 11 月起)' },
+  { label: '舊生續報 · S1+S2', rate: '$1,500 / 個入池', note: '按職級分 · 每隻狗每次續報只計一項(2026 年 11 月起)' },
   { label: '試堂', rate: '不設佣金', note: '屬流量功勞' },
   { label: 'Calm Explorer Club 入會', rate: '$100 / $200 / $350 入池', note: 'Light / Active / Ultimate · 按職級分(同續報池,分母 5) · 完成三堂觀察期後發 · 2026 年 8–9 月 ×1.5' },
   { label: 'Club 續會分成', rate: '$20 / $45 / $60 每月入池', note: '每位在會會員按方案計 · 由訂閱起始月起算,每位上限 6 個月' },
@@ -238,7 +240,14 @@ function payoutRatio(score, { override = false, overrideReason = '', roleKey = '
   return { ratio: 0, band: '不發放' };
 }
 function scorecardTotal(items) { return items.reduce((a, it) => a + (it.pass ? it.weight : 0), 0); }
-function calc({ attendance, trialConv = 0, s1New = 0, s2New = 0, comboNew = 0, newStudents, renewals, hotelRevenue, academyRevenue = null, acadWeight = 0, acadWeightTotal = 0, headcount = HEADCOUNT, dept = '', hotelReferrals = 0, monthKey = '' }) {
+// [2026-12-09 Erica 定，由 2026-11 起] 舊生續報入池按課程分開(鏡像後端 ccRenewPool_):
+//   單 S1 $900／單 S2(包括升班)$500／S1+S2 $1,500;renewals = 續報總隻次,單 S1 = 總數 − 單 S2 − S1+S2
+const RENEW_RATE = { s1: 900, s2: 500, combo: 1500 };
+function renewPoolOf(renewals, renewS2, renewCombo) {
+  const s1 = Math.max(0, (renewals || 0) - (renewS2 || 0) - (renewCombo || 0));
+  return s1 * RENEW_RATE.s1 + (renewS2 || 0) * RENEW_RATE.s2 + (renewCombo || 0) * RENEW_RATE.combo;
+}
+function calc({ attendance, trialConv = 0, s1New = 0, s2New = 0, comboNew = 0, newStudents, renewals, renewS2 = 0, renewCombo = 0, hotelRevenue, academyRevenue = null, acadWeight = 0, acadWeightTotal = 0, headcount = HEADCOUNT, dept = '', hotelReferrals = 0, monthKey = '' }) {
   const fixedOk = true;   // 分部門後取消 $2,000 出勤獎(摺入底薪;店長併入階梯)
   const fixed = 0;
   const hotelOver = Math.max(0, hotelRevenue - TARGETS.hotelThreshold);
@@ -249,7 +258,7 @@ function calc({ attendance, trialConv = 0, s1New = 0, s2New = 0, comboNew = 0, n
   const rawNewcmm = s1New * 500 + s2New * 300 + comboNew * 900;
   const newcmm = acadGateOk ? rawNewcmm : 0;
   const nStudents = (newStudents != null) ? newStudents : (trialConv + s1New + s2New + comboNew);
-  const renewPool = renewals * 900;                  // 舊生續報 $900/個 團隊池(由 $600 上調,推動跟進)
+  const renewPool = renewPoolOf(renewals, renewS2, renewCombo);   // 2026-11 起按課程分開(見 RENEW_RATE)
   // 按學院職級 / 固定分母分(初級2/助教1,分母=ACAD_WEIGHT_TOTAL=5);無職級(兼職/未填)→ 0 份額,預留唔發
   // 酒店部唔分學院池(同 hotel 那行對稱:學院部唔分酒店池)
   const renewShare = (dept === 'hotel' || acadWeight <= 0) ? 0 : (acadWeight / ACAD_WEIGHT_TOTAL);
@@ -263,21 +272,25 @@ function calc({ attendance, trialConv = 0, s1New = 0, s2New = 0, comboNew = 0, n
   const referral = acadGateOk ? rawReferral : 0;
   const projectCommission = hotel + newcmm + renew + referral;
   const total = fixed + projectCommission;
-  return { fixed, fixedOk, hotel, hotelOver, hotelRevenue, newcmm, rawNewcmm, acadGateOk, academyRevenue, newStudents: nStudents, trialConv, s1New, s2New, comboNew, renew, rawRenew, renewals, referral, rawReferral, hotelReferrals, referralUnit, projectCommission, total,
+  return { fixed, fixedOk, hotel, hotelOver, hotelRevenue, newcmm, rawNewcmm, acadGateOk, academyRevenue, newStudents: nStudents, trialConv, s1New, s2New, comboNew, renew, rawRenew, renewals, renewS2, renewCombo, renewPool, referral, rawReferral, hotelReferrals, referralUnit, projectCommission, total,
     attendance, attendanceNeed: Math.max(0, 4 - attendance),
     parts: [ { key: 'fixed', value: fixed }, { key: 'hotel', value: hotel }, { key: 'newcmm', value: newcmm }, { key: 'renew', value: renew }, { key: 'referral', value: referral } ] };
 }
-function calcManager({ attendance, storeRevenue, hotelRevenue, academyRevenue }) {
+function calcManager({ attendance, storeRevenue, hotelRevenue, academyRevenue, s1New = 0, s2New = 0, comboNew = 0 }) {
   const fixedOk = true;   // $2,000 已併入 MGR_TIERS,唔再獨立計
   const fixed = 0;
   const tier = managerTier(storeRevenue);
   const tierAmt = tier.amt;
-  const projectCommission = tierAmt;
+  // [2026-12-07 Erica 定] 店長兼任學院導師:個人銷售佣金照導師計(同一 $50k 門檻),唔分續報池/會籍池(鏡像後端 ccCalcStaff_)
+  const acadGateOk = (academyRevenue == null) ? true : (academyRevenue >= TARGETS.academyThreshold);
+  const newcmm = acadGateOk ? (s1New * 500 + s2New * 300 + comboNew * 900) : 0;
+  const projectCommission = tierAmt + newcmm;
   const total = fixed + projectCommission;
   return { isManager: true, fixed, fixedOk, storeRevenue, hotelRevenue, academyRevenue,
     tierAmt, tierMin: tier.tierMin, tierNext: tier.next, tierIndex: tier.index, projectCommission, total,
+    newcmm, acadGateOk, s1New, s2New, comboNew,
     attendance, attendanceNeed: Math.max(0, 4 - attendance),
-    parts: [ { key: 'fixed', value: fixed }, { key: 'mgrtier', value: tierAmt } ] };
+    parts: [ { key: 'fixed', value: fixed }, { key: 'mgrtier', value: tierAmt }, { key: 'newcmm', value: newcmm } ] };
 }
 function calcFrontdesk() {
   const baseSalary = 16000, kpiBonus = 2000, total = baseSalary + kpiBonus;
@@ -309,12 +322,12 @@ function storeRevenueOf(team) { return hotelForCommission(team) + (team.academyR
 function fullResult(staff, team, overrides = {}) {
   const att = overrides.attendance != null ? overrides.attendance : staff.attendance;
   const c = staff.role === 'manager'
-    ? calcManager({ attendance: att, storeRevenue: storeRevenueOf(team), hotelRevenue: hotelForCommission(team), academyRevenue: team.academyRevenue })
+    ? calcManager({ attendance: att, storeRevenue: storeRevenueOf(team), hotelRevenue: hotelForCommission(team), academyRevenue: team.academyRevenue, s1New: staff.s1New || 0, s2New: staff.s2New || 0, comboNew: staff.comboNew || 0 })
     : staff.role === 'frontdesk'
     ? calcFrontdesk()
     : kpiRoleOf(staff) === 'marketing'
     ? calcMarketing()
-    : calc({ attendance: att, trialConv: team.trialConv || 0, s1New: (staff.s1New != null ? staff.s1New : (team.s1New || 0)), s2New: (staff.s2New != null ? staff.s2New : (team.s2New || 0)), comboNew: (staff.comboNew != null ? staff.comboNew : (team.comboNew || 0)), renewals: team.renewals, hotelRevenue: hotelForCommission(team), academyRevenue: team.academyRevenue, acadWeight: ACAD_W[staff.acadRank] || 0, acadWeightTotal: team.acadWeightTotal || 0, headcount: team.headcount || HEADCOUNT, dept: staff.dept || '', hotelReferrals: team.hotelReferrals || 0, monthKey: team.monthKey || '' });
+    : calc({ attendance: att, trialConv: team.trialConv || 0, s1New: (staff.s1New != null ? staff.s1New : (team.s1New || 0)), s2New: (staff.s2New != null ? staff.s2New : (team.s2New || 0)), comboNew: (staff.comboNew != null ? staff.comboNew : (team.comboNew || 0)), renewals: team.renewals, renewS2: team.renewS2 || 0, renewCombo: team.renewCombo || 0, hotelRevenue: hotelForCommission(team), academyRevenue: team.academyRevenue, acadWeight: ACAD_W[staff.acadRank] || 0, acadWeightTotal: team.acadWeightTotal || 0, headcount: team.headcount || HEADCOUNT, dept: staff.dept || '', hotelReferrals: team.hotelReferrals || 0, monthKey: team.monthKey || '' });
   const items = overrides.scorecard || buildScorecard(kpiRoleOf(staff), staff.kpiFail || []);
   const score = scorecardTotal(items);
   const lateLeave = overrides.lateLeave != null ? overrides.lateLeave : (staff.lateLeave || 0);
@@ -621,7 +634,7 @@ function GoalUnlock({ team, calc, role, dept }) {
   if (role === 'manager' || !isAcad) goals.push(
     { icon: '🏨', scope: '團隊', label: '酒店業績達門檻 (含基本美容)', cur: calc.hotelRevenue, target: T.hotelThreshold, fmt: money, reward: '解鎖酒店 12% 佣金池', hit: calc.hotelRevenue >= T.hotelThreshold, hint: '每多 HK$10,000 業績 ≈ 每人 +HK$' + perTen });
   if (role === 'manager' || isAcad) goals.push(
-    { icon: '🎓', scope: '團隊', label: '學院業績達門檻', cur: team.academyRevenue || 0, target: T.academyThreshold, fmt: money, reward: '解鎖學院佣金 (新生 + 舊生續報)', hit: (team.academyRevenue || 0) >= T.academyThreshold, hint: '達標後:新生每隻 S1 $500 / S2 $300 / S1+S2 $900;舊生續報 $900/個' });
+    { icon: '🎓', scope: '團隊', label: '學院業績達門檻', cur: team.academyRevenue || 0, target: T.academyThreshold, fmt: money, reward: '解鎖學院佣金 (新生 + 舊生續報)', hit: (team.academyRevenue || 0) >= T.academyThreshold, hint: '達標後:新生每隻 S1 $500 / S2 $300 / S1+S2 $900;舊生續報入池 單 S1 $900 / 單 S2 $500 / S1+S2 $1,500' });
   if (role === 'manager') {
     goals.push({ icon: '🔄', scope: '店長', label: '套票銷售目標', cur: team.packages, target: T.packageGoal, fmt: (n) => n + ' 個', reward: '店長 KPI 項目 (套票不另計佣)', hit: team.packages >= T.packageGoal });
   }
@@ -1134,10 +1147,11 @@ function IndividualView({ staff, calc, items, kpi, team, lateLeave, dogEscape, c
     : `S1 ${calc.s1New||0}·S2 ${calc.s2New||0}·S1+S2 ${calc.comboNew||0}(個人,歸成交者)`;
   const renewDetail = (calc.acadGateOk === false)
     ? `學院總業績 < $50k 門檻 · 暫不計`
-    : `團隊 ${calc.renewals} 個 · $900/個 · 按職級固定分母分`;
+    : `團隊 ${calc.renewals} 個(單 S1 ${Math.max(0, (calc.renewals||0) - (calc.renewS2||0) - (calc.renewCombo||0))}·單 S2 ${calc.renewS2||0}·S1+S2 ${calc.renewCombo||0}) · 入池 ${money(calc.renewPool||0)} · 按職級固定分母分`;
   const hotelDetail = calc.hotelOver > 0 ? '已達門檻 · 超出部分 12% 入池 ÷ 編制 3' : '未達門檻 $200k';
   const compRowsBase = isMgr
-    ? [ { pk: 'mgrtier', value: kpi.actualParts[1].value, detail: calc.tierAmt > 0 ? `門店業績 ${money(calc.storeRevenue)} · 達 ${money(calc.tierMin)} 級 (已含學院交付獎)` : `門店業績 ${money(calc.storeRevenue)} · 未達 $320k` } ]
+    ? [ { pk: 'mgrtier', value: kpi.actualParts[1].value, detail: calc.tierAmt > 0 ? `門店業績 ${money(calc.storeRevenue)} · 達 ${money(calc.tierMin)} 級 (已含學院交付獎)` : `門店業績 ${money(calc.storeRevenue)} · 未達 $320k` },
+        ...((calc.s1New || calc.s2New || calc.comboNew) ? [{ pk: 'newcmm', value: kpi.actualParts[2].value, detail: calc.acadGateOk === false ? '學院未達 $50k 門檻 · 學院佣暫不計' : `S1 ${calc.s1New||0}·S2 ${calc.s2New||0}·S1+S2 ${calc.comboNew||0}(個人,歸成交者)` }] : []) ]
     : isMktg
     ? [ { pk: 'kpibonus', label: '本月表現獎金', value: kpi.actualParts[0].value, detail: `KPI ${score} 分 · 發放 ${Math.round(kpi.ratio * 100)}%` } ]
     : isFd
@@ -1567,6 +1581,10 @@ function MgrOps({ month, mgrData }) {
     setTeam(t => ({ ...t, academyItems: next, academyRevenue: sum }));
   };
   const acadTotal = ACAD.reduce((a, it) => a + (acad[it.key] || 0), 0);
+  // [2026-12-09] 續報三類：team.renewals＝總數；單 S1 由總數推算
+  const renewS2 = team.renewS2 || 0, renewCombo = team.renewCombo || 0;
+  const renewS1 = Math.max(0, (team.renewals || 0) - renewS2 - renewCombo);
+  const setRenew = (a, b, c) => setTeam(t => ({ ...t, renewals: a + b + c, renewS2: b, renewCombo: c }));
   // 舊生續報池按學院職級分(資深=owner不抽池,故排除 manager);冇職級資料時 fallback 平分
   const poolStaff = mgrData.staffList.filter(s => s.role !== 'manager' && s.role !== 'frontdesk' && s.role !== 'marketing' && s.dept !== 'academy');
   const acadWeightTotal = ACAD_WEIGHT_TOTAL;  // 固定分母 5,預留未填份額
@@ -1609,6 +1627,7 @@ function MgrOps({ month, mgrData }) {
       // [2026-12-07] 新生數量＝全店新生（包括直接報名）；學費收入入數時自動 +1，呢度可人手更正。
       //   舊寫法用 team.s1New 等（team 冇呢啲欄）→ 每次儲存都會將新生數量覆寫成 0。
       newStudents: team.newStudents || 0, renewals: team.renewals,
+      renewS2: team.renewS2 || 0, renewCombo: team.renewCombo || 0,
       s1New: team.s1New || 0, s2New: team.s2New || 0, comboNew: team.comboNew || 0,
       pickup: team.pickup || 0, groomBasic: team.groomBasic || 0, groomStar: team.groomStar || 0,
       packageRevenue: team.packageRevenue || 0, packages: team.packages, other: team.other || 0,
@@ -1660,8 +1679,14 @@ function MgrOps({ month, mgrData }) {
             </b>
           </div>
         </div>
-        <div className="pwd-mgr-field" style={{ marginTop: 14 }}><label>舊生續報 (繼報)</label>
-          <Stepper value={team.renewals} suffix="個" hint="$900／個 · 按職級固定分母分" onChange={(v) => set('renewals', v)} /></div>
+        {/* [2026-12-09 Erica 定，由 2026-11 起] 續報分三類入池;每隻狗每次續報只計一項。學費收入入數時自動計，可人手更正 */}
+        <div className="pwd-mgr-field" style={{ marginTop: 14 }}><label>舊生續報 · 單 S1</label>
+          <Stepper value={renewS1} suffix="個" hint="$900／個入池 · 學費收入入數時自動計" onChange={(v) => setRenew(v, renewS2, renewCombo)} /></div>
+        <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>舊生續報 · 單 S2（包括升班）</label>
+          <Stepper value={renewS2} suffix="個" hint="$500／個入池" onChange={(v) => setRenew(renewS1, v, renewCombo)} /></div>
+        <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>舊生續報 · S1+S2</label>
+          <Stepper value={renewCombo} suffix="個" hint="$1,500／個入池 · 同月續 S1 又升讀 S2 計一個" onChange={(v) => setRenew(renewS1, renewS2, v)} /></div>
+        <div className="pwd-mgr-storerow" style={{ marginTop: 8 }}><span>續報合共 {team.renewals || 0} 個 · 入佣金池</span><b>{money(renewPoolOf(team.renewals, renewS2, renewCombo))}</b></div>
         <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>酒店轉介成功報讀學院</label>
           <Stepper value={team.hotelReferrals || 0} suffix="隻" hint="$180／隻入酒店轉介池 ÷ 編制 3 · 按轉化計,派券唔計" onChange={(v) => set('hotelReferrals', v)} /></div>
         <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>學院新生總數（全店，包括直接報名）</label>
