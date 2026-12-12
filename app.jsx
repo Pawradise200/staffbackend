@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-09b';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-12a';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -3726,6 +3726,132 @@ function MgrServiceIncome() {
   );
 }
 
+// ════════════════════════════════════════════════════════════════
+//  [2026-12-12 店長批] 多收退回保留金額
+//  服務完成後先發現多收（例：多收接送費）→ 唔退現金，轉做保留金額（原單付款日起 365 日有效）。
+//  揀客人 → 揀原單收費項目（系統列出過去 365 日收費，連已退回金額）→ 填退回金額同原因 → 確認。
+//  後端：staff-backend 多收退回.gs → crm-backend 多收退回.gs（收入記錄加負數行＋同步 Profile）。
+// ════════════════════════════════════════════════════════════════
+function MgrOverchargeRefund({ staffName }) {
+  const [list, setList] = useState(null);
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(null);
+  const [items, setItems] = useState(null);
+  const [bal, setBal] = useState(null);
+  const [item, setItem] = useState(null);
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  const authMsg = raw => /未授權/.test(raw) ? '授權過期：請撳「🔒 鎖定」後重新輸入管理密碼，再試一次。' : raw;
+  useEffect(() => { (async () => {
+    try {
+      const r = await pwApi('packageCustomers');
+      if (r.ok) setList(r.items); else setErr(authMsg(r.error || '客戶名單載入失敗'));
+    } catch (e) { setErr('網絡錯誤：' + (e.message || e)); }
+  })(); }, []);
+
+  const qq = q.trim().toLowerCase();
+  const hits = !list || !qq ? [] : list.filter(s =>
+    s.dog.toLowerCase().indexOf(qq) >= 0 || s.owner.toLowerCase().indexOf(qq) >= 0 || s.phone.replace(/\D/g, '').indexOf(qq.replace(/\D/g, '') || '§') >= 0
+  ).slice(0, 8);
+
+  async function loadItems(s) {
+    setItems(null); setBal(null); setItem(null);
+    try {
+      const r = await pwApi('overchargeItems', { phone: s.phone, dog: s.dog });
+      if (!r || r.ok === false) { setErr(authMsg((r && r.error) || '未能讀取收費記錄')); setItems([]); return; }
+      setItems(r.items || []); setBal({ balance: r.balance || 0, expiry: r.expiry || '' });
+    } catch (e) { setErr('網絡錯誤：' + (e.message || e)); setItems([]); }
+  }
+  function pick(s) { setSel(s); setQ(''); setMsg(''); setErr(''); setAmount(''); setReason(''); loadItems(s); }
+  function reset() { setSel(null); setItems(null); setBal(null); setItem(null); setAmount(''); setReason(''); }
+
+  const amt = Number(amount);
+  const canSubmit = sel && item && amt > 0 && amt <= item.refundable && reason.trim() && !busy;
+
+  async function submit() {
+    if (!canSubmit) return;
+    if (!window.confirm('確定將 ' + sel.dog + ' 的 ' + item.svc + '（' + item.ref + '）退回 $' + amt + ' 轉為保留金額？\n此操作會寫入收入記錄，不能刪除。')) return;
+    setBusy(true); setMsg(''); setErr('');
+    try {
+      const r = await pwApi('overchargeSave', { phone: sel.phone, ref: item.ref, svc: item.svc, amount: String(amt), reason: reason.trim(), staff: staffName || '' });
+      if (!r || r.ok === false) setErr(authMsg((r && r.error) || '儲存失敗（未寫入）'));
+      else {
+        const line = '✓ 已轉為保留金額：' + sel.dog + ' $' + amt + '。現時保留金額 $' + (r.balance || 0) + (r.expiry ? '（最早 ' + r.expiry + ' 到期）' : '') + '。';
+        if (r.warn) setErr(r.warn); else setMsg(line);
+        const s = sel; setItem(null); setAmount(''); setReason(''); loadItems(s);
+      }
+    } catch (e) { setErr('網絡錯誤：' + (e.message || e) + '。請先於收入記錄查核是否已寫入，切勿立即重新輸入。'); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="pwd-card pwd-block">
+      <div className="pwd-eyebrow">↩️ 多收退回保留金額</div>
+      <div className="pwd-tr-hint">服務完成後發現多收費用（例如多收接送費）時使用：款項不退現金，轉為家長的保留金額，<b>由原單付款日起 365 日內有效</b>，下次預約可用。取消預約毋須在此處理，系統會自動轉為保留金額。</div>
+      {err && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)' }}>{err}</div>}
+      {msg && <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)' }}>{msg}</div>}
+      {list === null && !err && <div className="pwd-tr-hint">客戶名單載入中…</div>}
+
+      {!sel && list !== null && (
+        <>
+          <input className="pwd-tr-input" style={{ width: '100%', marginTop: 10 }} placeholder="搜尋狗名／家長／電話" value={q} onChange={e => setQ(e.target.value)} />
+          {hits.map(s => (
+            <button key={s.phone + s.dog} className="pwd-mgr-navbtn" style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 6 }} onClick={() => pick(s)}>
+              <b>{s.dog}</b> · {s.owner} · {s.phone}
+            </button>
+          ))}
+          {qq && hits.length === 0 && <div className="pwd-tr-hint">找不到相關記錄。</div>}
+        </>
+      )}
+
+      {sel && (
+        <>
+          <div className="pwd-tr-hint" style={{ marginTop: 10 }}>
+            <b>{sel.dog}</b>（{sel.owner} · {sel.phone}）{' '}<button className="pwd-mgr-lock" onClick={reset}>更換客人</button>
+            {bal && <span>{' '}· 現時保留金額 ${bal.balance}{bal.expiry ? '（最早 ' + bal.expiry + ' 到期）' : ''}</span>}
+          </div>
+          {items === null && <div className="pwd-tr-hint">收費記錄載入中…</div>}
+          {items && items.length === 0 && <div className="pwd-tr-hint">過去 365 日沒有可退回的收費記錄。</div>}
+          {items && items.length > 0 && !item && (
+            <>
+              <div className="pwd-tr-hint" style={{ marginTop: 6 }}>選擇多收的收費項目：</div>
+              {items.map(it => (
+                <button key={it.ref + it.svc} className="pwd-mgr-navbtn" disabled={!(it.refundable > 0)}
+                  style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 6, opacity: it.refundable > 0 ? 1 : 0.5 }}
+                  onClick={() => { setItem(it); setAmount(''); }}>
+                  {it.date} · <b>{it.svc}</b> ${it.paid} · {it.ref}{it.dog && it.dog !== sel.dog ? ' · ' + it.dog : ''}
+                  {it.refunded > 0 ? ' · 已退回 $' + it.refunded : ''}
+                </button>
+              ))}
+            </>
+          )}
+          {item && (
+            <>
+              <div className="pwd-tr-hint" style={{ marginTop: 10 }}>
+                {item.date} · <b>{item.svc}</b> ${item.paid}（{item.ref}）· 最多可退 ${item.refundable}{' '}
+                <button className="pwd-mgr-lock" onClick={() => setItem(null)}>更換項目</button>
+              </div>
+              <div className="pwd-tr-row" style={{ marginTop: 10 }}>
+                <input className="pwd-tr-input" type="number" inputMode="decimal" min="0" max={item.refundable} placeholder="退回金額 $" value={amount} onChange={e => setAmount(e.target.value)} />
+                <input className="pwd-tr-input" style={{ flex: 2 }} maxLength={100} placeholder="原因（例：多收一程接送費）" value={reason} onChange={e => setReason(e.target.value)} />
+              </div>
+              {amt > item.refundable && <div className="pwd-tr-hint" style={{ color: 'var(--pw-danger)' }}>超過可退金額 ${item.refundable}</div>}
+              <div className="pwd-club-formacts">
+                <span className="pwd-tr-sub">{amt > 0 ? '轉為保留金額 $' + amt : '請輸入退回金額'}</span>
+                <button className="pwd-la-confirm" disabled={!canSubmit} onClick={submit}>{busy ? '處理中…' : '確認退回'}</button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── 賣套票（2026-11-06 Erica 批）──
 // 揀客人 → 揀方案（金額／面值由方案表填，店長唔使打數字）→ 付款方式 → 確認。
 // 系統自動填 Profile 套票類型／總值／餘額／有效期（續購加落現有餘額）。方案表以外交管理層。
@@ -4094,7 +4220,7 @@ function CommissionApp() {
         )}
         {/* [2026-11-06 Erica 定] 收學費＋賣套票獨立一個「收入記錄」分頁；只店長／管理層，要管理密碼 */}
         {tab === 'income' && (isManager || isOwner) && (mgrUnlocked
-          ? <><MgrProxyBooking staffName={staff && staff.name} /><MgrTuition /><MgrUniform /><MgrServiceIncome /><MgrPackageSale /></>
+          ? <><MgrProxyBooking staffName={staff && staff.name} /><MgrTuition /><MgrUniform /><MgrServiceIncome /><MgrOverchargeRefund staffName={staff && staff.name} /><MgrPackageSale /></>
           : <ManagerGate onUnlock={unlockMgr} action={isOwner ? 'verifyOwner' : 'verifyMgr'}
               title="收入記錄 · 需要管理密碼" sub="請輸入店長／管理層管理密碼" />)}
         {tab === 'seats' && (

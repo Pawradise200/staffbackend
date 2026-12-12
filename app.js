@@ -1,5 +1,5 @@
 const { useState, useEffect, useRef } = React;
-const APP_VERSION = "v2026-12-09b";
+const APP_VERSION = "v2026-12-12a";
 let PW_KEY = "";
 async function pwApi(action, params = {}) {
   const qs = new URLSearchParams();
@@ -2289,6 +2289,118 @@ function MgrServiceIncome() {
     if (k === SVC_NAIL) setAmount("100");
   } }, k === SVC_NAIL ? "單剪指甲" : k))), /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-row", style: { marginTop: 10 } }, /* @__PURE__ */ React.createElement("input", { className: "pwd-tr-input", type: "number", inputMode: "decimal", min: "0", placeholder: "金額 $", value: amount, onChange: (e) => setAmount(e.target.value) }), /* @__PURE__ */ React.createElement("select", { className: "pwd-monthsel", value: pay, onChange: (e) => setPay(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "付款方式"), SVC_INCOME_PAYS.map((x) => /* @__PURE__ */ React.createElement("option", { key: x, value: x }, x))), /* @__PURE__ */ React.createElement("input", { className: "pwd-tr-input", type: "date", value: date, onChange: (e) => setDate(e.target.value) })), /* @__PURE__ */ React.createElement("div", { className: "pwd-club-formacts" }, /* @__PURE__ */ React.createElement("span", { className: "pwd-tr-sub" }, svc ? svc + (amt > 0 ? " · $" + amt : " · 請輸入金額") : "請選擇服務"), /* @__PURE__ */ React.createElement("button", { className: "pwd-la-confirm", disabled: !canSubmit, onClick: () => submit(false) }, busy ? "處理中…" : "確認記錄"))));
 }
+function MgrOverchargeRefund({ staffName }) {
+  const [list, setList] = useState(null);
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(null);
+  const [items, setItems] = useState(null);
+  const [bal, setBal] = useState(null);
+  const [item, setItem] = useState(null);
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const authMsg = (raw) => /未授權/.test(raw) ? "授權過期：請撳「🔒 鎖定」後重新輸入管理密碼，再試一次。" : raw;
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await pwApi("packageCustomers");
+        if (r.ok) setList(r.items);
+        else setErr(authMsg(r.error || "客戶名單載入失敗"));
+      } catch (e) {
+        setErr("網絡錯誤：" + (e.message || e));
+      }
+    })();
+  }, []);
+  const qq = q.trim().toLowerCase();
+  const hits = !list || !qq ? [] : list.filter(
+    (s) => s.dog.toLowerCase().indexOf(qq) >= 0 || s.owner.toLowerCase().indexOf(qq) >= 0 || s.phone.replace(/\D/g, "").indexOf(qq.replace(/\D/g, "") || "§") >= 0
+  ).slice(0, 8);
+  async function loadItems(s) {
+    setItems(null);
+    setBal(null);
+    setItem(null);
+    try {
+      const r = await pwApi("overchargeItems", { phone: s.phone, dog: s.dog });
+      if (!r || r.ok === false) {
+        setErr(authMsg(r && r.error || "未能讀取收費記錄"));
+        setItems([]);
+        return;
+      }
+      setItems(r.items || []);
+      setBal({ balance: r.balance || 0, expiry: r.expiry || "" });
+    } catch (e) {
+      setErr("網絡錯誤：" + (e.message || e));
+      setItems([]);
+    }
+  }
+  function pick(s) {
+    setSel(s);
+    setQ("");
+    setMsg("");
+    setErr("");
+    setAmount("");
+    setReason("");
+    loadItems(s);
+  }
+  function reset() {
+    setSel(null);
+    setItems(null);
+    setBal(null);
+    setItem(null);
+    setAmount("");
+    setReason("");
+  }
+  const amt = Number(amount);
+  const canSubmit = sel && item && amt > 0 && amt <= item.refundable && reason.trim() && !busy;
+  async function submit() {
+    if (!canSubmit) return;
+    if (!window.confirm("確定將 " + sel.dog + " 的 " + item.svc + "（" + item.ref + "）退回 $" + amt + " 轉為保留金額？\n此操作會寫入收入記錄，不能刪除。")) return;
+    setBusy(true);
+    setMsg("");
+    setErr("");
+    try {
+      const r = await pwApi("overchargeSave", { phone: sel.phone, ref: item.ref, svc: item.svc, amount: String(amt), reason: reason.trim(), staff: staffName || "" });
+      if (!r || r.ok === false) setErr(authMsg(r && r.error || "儲存失敗（未寫入）"));
+      else {
+        const line = "✓ 已轉為保留金額：" + sel.dog + " $" + amt + "。現時保留金額 $" + (r.balance || 0) + (r.expiry ? "（最早 " + r.expiry + " 到期）" : "") + "。";
+        if (r.warn) setErr(r.warn);
+        else setMsg(line);
+        const s = sel;
+        setItem(null);
+        setAmount("");
+        setReason("");
+        loadItems(s);
+      }
+    } catch (e) {
+      setErr("網絡錯誤：" + (e.message || e) + "。請先於收入記錄查核是否已寫入，切勿立即重新輸入。");
+    }
+    setBusy(false);
+  }
+  return /* @__PURE__ */ React.createElement("div", { className: "pwd-card pwd-block" }, /* @__PURE__ */ React.createElement("div", { className: "pwd-eyebrow" }, "↩️ 多收退回保留金額"), /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, "服務完成後發現多收費用（例如多收接送費）時使用：款項不退現金，轉為家長的保留金額，", /* @__PURE__ */ React.createElement("b", null, "由原單付款日起 365 日內有效"), "，下次預約可用。取消預約毋須在此處理，系統會自動轉為保留金額。"), err && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { color: "var(--pw-danger)" } }, err), msg && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { color: "var(--pw-navy-deep)" } }, msg), list === null && !err && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, "客戶名單載入中…"), !sel && list !== null && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("input", { className: "pwd-tr-input", style: { width: "100%", marginTop: 10 }, placeholder: "搜尋狗名／家長／電話", value: q, onChange: (e) => setQ(e.target.value) }), hits.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.phone + s.dog, className: "pwd-mgr-navbtn", style: { display: "block", width: "100%", textAlign: "left", marginTop: 6 }, onClick: () => pick(s) }, /* @__PURE__ */ React.createElement("b", null, s.dog), " · ", s.owner, " · ", s.phone)), qq && hits.length === 0 && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, "找不到相關記錄。")), sel && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { marginTop: 10 } }, /* @__PURE__ */ React.createElement("b", null, sel.dog), "（", sel.owner, " · ", sel.phone, "）", " ", /* @__PURE__ */ React.createElement("button", { className: "pwd-mgr-lock", onClick: reset }, "更換客人"), bal && /* @__PURE__ */ React.createElement("span", null, " ", "· 現時保留金額 $", bal.balance, bal.expiry ? "（最早 " + bal.expiry + " 到期）" : "")), items === null && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, "收費記錄載入中…"), items && items.length === 0 && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint" }, "過去 365 日沒有可退回的收費記錄。"), items && items.length > 0 && !item && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { marginTop: 6 } }, "選擇多收的收費項目："), items.map((it) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: it.ref + it.svc,
+      className: "pwd-mgr-navbtn",
+      disabled: !(it.refundable > 0),
+      style: { display: "block", width: "100%", textAlign: "left", marginTop: 6, opacity: it.refundable > 0 ? 1 : 0.5 },
+      onClick: () => {
+        setItem(it);
+        setAmount("");
+      }
+    },
+    it.date,
+    " · ",
+    /* @__PURE__ */ React.createElement("b", null, it.svc),
+    " $",
+    it.paid,
+    " · ",
+    it.ref,
+    it.dog && it.dog !== sel.dog ? " · " + it.dog : "",
+    it.refunded > 0 ? " · 已退回 $" + it.refunded : ""
+  ))), item && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { marginTop: 10 } }, item.date, " · ", /* @__PURE__ */ React.createElement("b", null, item.svc), " $", item.paid, "（", item.ref, "）· 最多可退 $", item.refundable, " ", /* @__PURE__ */ React.createElement("button", { className: "pwd-mgr-lock", onClick: () => setItem(null) }, "更換項目")), /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-row", style: { marginTop: 10 } }, /* @__PURE__ */ React.createElement("input", { className: "pwd-tr-input", type: "number", inputMode: "decimal", min: "0", max: item.refundable, placeholder: "退回金額 $", value: amount, onChange: (e) => setAmount(e.target.value) }), /* @__PURE__ */ React.createElement("input", { className: "pwd-tr-input", style: { flex: 2 }, maxLength: 100, placeholder: "原因（例：多收一程接送費）", value: reason, onChange: (e) => setReason(e.target.value) })), amt > item.refundable && /* @__PURE__ */ React.createElement("div", { className: "pwd-tr-hint", style: { color: "var(--pw-danger)" } }, "超過可退金額 $", item.refundable), /* @__PURE__ */ React.createElement("div", { className: "pwd-club-formacts" }, /* @__PURE__ */ React.createElement("span", { className: "pwd-tr-sub" }, amt > 0 ? "轉為保留金額 $" + amt : "請輸入退回金額"), /* @__PURE__ */ React.createElement("button", { className: "pwd-la-confirm", disabled: !canSubmit, onClick: submit }, busy ? "處理中…" : "確認退回")))));
+}
 function MgrPackageSale() {
   const [list, setList] = useState(null);
   const [plans, setPlans] = useState({});
@@ -2608,7 +2720,7 @@ function CommissionApp() {
         PW_KEY = "";
       }
     }
-  ), tab === "owner" && /* @__PURE__ */ React.createElement(OwnerOverview, { month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "ownerStaff" && isOwner && /* @__PURE__ */ React.createElement(OwnerOverview, { view: "staff", month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "income" && (isManager || isOwner) && (mgrUnlocked ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(MgrProxyBooking, { staffName: staff && staff.name }), /* @__PURE__ */ React.createElement(MgrTuition, null), /* @__PURE__ */ React.createElement(MgrUniform, null), /* @__PURE__ */ React.createElement(MgrServiceIncome, null), /* @__PURE__ */ React.createElement(MgrPackageSale, null)) : /* @__PURE__ */ React.createElement(
+  ), tab === "owner" && /* @__PURE__ */ React.createElement(OwnerOverview, { month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "ownerStaff" && isOwner && /* @__PURE__ */ React.createElement(OwnerOverview, { view: "staff", month, dash, mgrUnlocked, mgrData, onUnlock: unlockMgr, onSaved: reloadMgr }), tab === "income" && (isManager || isOwner) && (mgrUnlocked ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(MgrProxyBooking, { staffName: staff && staff.name }), /* @__PURE__ */ React.createElement(MgrTuition, null), /* @__PURE__ */ React.createElement(MgrUniform, null), /* @__PURE__ */ React.createElement(MgrServiceIncome, null), /* @__PURE__ */ React.createElement(MgrOverchargeRefund, { staffName: staff && staff.name }), /* @__PURE__ */ React.createElement(MgrPackageSale, null)) : /* @__PURE__ */ React.createElement(
     ManagerGate,
     {
       onUnlock: unlockMgr,
