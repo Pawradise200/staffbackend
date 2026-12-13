@@ -145,12 +145,13 @@ const ROLE_KPIS = {
     { id: 'f5', text: '保持儀容整潔、穿着制服', weight: 10, team: false },
   ] },
   manager: { label: '店長', items: [
-    { id: 'm1', text: '每月完成團隊保底業績 (寵物酒店 ≥ $200,000 ＋ 社交學院 ≥ $50,000)', weight: 25, team: true },
+    { id: 'm1', text: '每月完成團隊保底業績 (寵物酒店 ≥ $200,000 ＋ 社交學院 ≥ $50,000)', weight: 20, team: true },
     { id: 'm2', text: '客戶有效投訴 ≤ 1 人 (全店)', weight: 15, team: true },
     { id: 'm3', text: '每月加入的新客戶 ≥ 20 個', weight: 15, team: true },
-    { id: 'm4', text: '每月購買的套票 ≥ 12 個', weight: 15, team: true },
+    { id: 'm4', text: '每月購買的套票 ≥ 12 個', weight: 10, team: true },
     { id: 'm5', text: '漏斗入口:返工日查詢即日入表;輪流派單公平 (月結接單數差 ≤ 2);督導導師逾期跟進清零;學期尾派續報/升班跟進名單', weight: 15, team: false },
     { id: 'm6', text: '數據準確:CRM 收入記錄返工日當日入齊、假期收款返工首日補齊 (日期填實際收款日;人手項目:接送/美容/套票/學期費/試堂/差額;服務類型標準字眼+電話正確);成交即日入 KPI 評核;月度數據 3 號前 (假期順延);對數差異 >15% 能解釋;15 號同員工過 KPI 進度', weight: 15, team: false },
+    { id: 'm7', text: 'Google 評價:每月新增 ≥ 3 個 (全店;以每月 1 號 Google 商家檔案評價總數對比上月計;不可用優惠換評價、不可只邀請滿意家長、員工不可自行撰寫)', weight: 10, team: true },
   ] },
 };
 const PARTS_META = {
@@ -216,8 +217,16 @@ const PROMO_RATE = 1.5;
 function promoBoost(month) { return PROMO_MONTHS.includes(month) ? PROMO_RATE : 1; }
 // 未知崗位一律當前台處理,避免任何手誤令整個面板崩潰變空白
 function roleKpi(role) { return ROLE_KPIS[role] || ROLE_KPIS.frontdesk; }
-function buildScorecard(role, failIds = []) {
-  return roleKpi(role).items.map(it => ({ ...it, pass: !failIds.includes(it.id) }));
+// [2026-12-14 老闆定] 店長 KPI 加 m7 Google 評價(10 分);m1 業績 25→20、m4 套票 15→10。
+//   2026-12 起生效;之前月份照舊分數計(唔改舊月結果)。
+const MANAGER_KPI_V2_FROM = '2026-12';
+const MANAGER_OLD_WEIGHTS = { m1: 25, m4: 15 };
+function buildScorecard(role, failIds = [], month) {
+  let items = roleKpi(role).items;
+  if (role === 'manager' && month && month < MANAGER_KPI_V2_FROM) {
+    items = items.filter(it => it.id !== 'm7').map(it => (it.id in MANAGER_OLD_WEIGHTS ? { ...it, weight: MANAGER_OLD_WEIGHTS[it.id] } : it));
+  }
+  return items.map(it => ({ ...it, pass: !failIds.includes(it.id) }));
 }
 // 分部門後:學院部用導師/助教 KPI,酒店部照舊;部門欄未填 = 照舊(相容)
 function kpiRoleOf(staff) {
@@ -328,7 +337,7 @@ function fullResult(staff, team, overrides = {}) {
     : kpiRoleOf(staff) === 'marketing'
     ? calcMarketing()
     : calc({ attendance: att, trialConv: team.trialConv || 0, s1New: (staff.s1New != null ? staff.s1New : (team.s1New || 0)), s2New: (staff.s2New != null ? staff.s2New : (team.s2New || 0)), comboNew: (staff.comboNew != null ? staff.comboNew : (team.comboNew || 0)), renewals: team.renewals, renewS2: team.renewS2 || 0, renewCombo: team.renewCombo || 0, hotelRevenue: hotelForCommission(team), academyRevenue: team.academyRevenue, acadWeight: ACAD_W[staff.acadRank] || 0, acadWeightTotal: team.acadWeightTotal || 0, headcount: team.headcount || HEADCOUNT, dept: staff.dept || '', hotelReferrals: team.hotelReferrals || 0, monthKey: team.monthKey || '' });
-  const items = overrides.scorecard || buildScorecard(kpiRoleOf(staff), staff.kpiFail || []);
+  const items = overrides.scorecard || buildScorecard(kpiRoleOf(staff), staff.kpiFail || [], overrides.month);
   const score = scorecardTotal(items);
   const lateLeave = overrides.lateLeave != null ? overrides.lateLeave : (staff.lateLeave || 0);
   const dogEscape = overrides.dogEscape != null ? overrides.dogEscape : (team.dogEscape || false);
@@ -1596,7 +1605,7 @@ function MgrOps({ month, mgrData }) {
     const att = (mgrData.allAttendance && mgrData.allAttendance[s.id] != null) ? mgrData.allAttendance[s.id] : 0;
     // 個人新生數(allSales)＋會籍獎金要入埋,先同員工個人頁/月結引擎一條數(2026-09-02 修,同 OwnerCommissionTable)
     const sales = (mgrData.allSales && mgrData.allSales[s.id]) || {};
-    const { kpi } = fullResult({ ...s, ...sales, attendance: att, kpiFail: k.kpiFail, lateLeave: k.lateLeave }, teamForCalc);
+    const { kpi } = fullResult({ ...s, ...sales, attendance: att, kpiFail: k.kpiFail, lateLeave: k.lateLeave }, teamForCalc, { month });
     return a + kpi.actualTotal + clubBonusFor(s, mgrData.allNoms, team.monthKey || '') * kpi.ratio;
   }, 0);
   // [2026-11-06 Erica 定] 按 CRM 收入記錄重新計算（每月 1、3、15 號系統亦會自動計）
@@ -1753,7 +1762,7 @@ function MgrKpi({ month, mgrData }) {
     setSales({ s1New: sl.s1New || 0, s2New: sl.s2New || 0, comboNew: sl.comboNew || 0 });
     setAcadRank(st.acadRank || 'junior');
   }
-  const items = buildScorecard(kpiRoleOf(staff), fail);
+  const items = buildScorecard(kpiRoleOf(staff), fail, month);
   const poolStaff = list.filter(s => s.role !== 'frontdesk' && s.role !== 'marketing' && s.dept !== 'academy');
   const acadWeightTotal = ACAD_WEIGHT_TOTAL;  // 固定分母 5,預留未填份額
   const { calc, kpi } = fullResult({ ...staff, ...sales, acadRank, attendance: att, kpiFail: fail, lateLeave }, { ...mgrData.team, acadWeightTotal, headcount: poolStaff.length || HEADCOUNT }, { scorecard: items, lateLeave });
@@ -2646,7 +2655,7 @@ function OwnerKpiEditor({ month, mgrData, person, onSaved }) {
   const [fail, setFail] = useState(() => k0.kpiFail.slice());
   const [lateLeave, setLate] = useState(k0.lateLeave || 0);
   const att = (mgrData.allAttendance && mgrData.allAttendance[person.id] != null) ? mgrData.allAttendance[person.id] : 0;
-  const items = buildScorecard(role, fail);
+  const items = buildScorecard(role, fail, month);
   const { calc, kpi } = fullResult({ ...person, attendance: att, kpiFail: fail, lateLeave }, mgrData.team, { scorecard: items, lateLeave });
   const score = scorecardTotal(items);
   const tone = kpi.ratio >= 1 ? 'full' : kpi.ratio > 0 ? 'mid' : 'zero';
@@ -2755,7 +2764,7 @@ function OwnerCommissionTable({ mgrData }) {
     const att = (mgrData.allAttendance && mgrData.allAttendance[s.id] != null) ? mgrData.allAttendance[s.id] : 0;
     // 個人新生數(allSales)＋會籍獎金要入埋,先同員工個人頁/月結引擎一條數(2026-09-02 修)
     const sales = (mgrData.allSales && mgrData.allSales[s.id]) || {};
-    const { kpi } = fullResult({ ...s, ...sales, attendance: att, kpiFail: k.kpiFail, lateLeave: k.lateLeave }, teamForCalc);
+    const { kpi } = fullResult({ ...s, ...sales, attendance: att, kpiFail: k.kpiFail, lateLeave: k.lateLeave }, teamForCalc, { month: mgrData.month });
     const club = clubBonusFor(s, mgrData.allNoms, team.monthKey || '') * kpi.ratio;
     return { name: s.name, role: s.role, amt: kpi.actualTotal + club };
   }).sort((a, b) => b.amt - a.amt);
@@ -2914,7 +2923,7 @@ function OwnerKpiEntry({ month, mgrData, onPick }) {
         {targets.map(t => {
           const k0 = mgrData.allKpi[t.id] || { kpiFail: [], lateLeave: 0 };
           const att = (mgrData.allAttendance && mgrData.allAttendance[t.id] != null) ? mgrData.allAttendance[t.id] : 0;
-          const items = buildScorecard(kpiRoleOf(t), k0.kpiFail);
+          const items = buildScorecard(kpiRoleOf(t), k0.kpiFail, month);
           const { kpi } = fullResult({ ...t, attendance: att, kpiFail: k0.kpiFail, lateLeave: k0.lateLeave || 0 },
             mgrData.team, { scorecard: items, lateLeave: k0.lateLeave || 0 });
           return (
