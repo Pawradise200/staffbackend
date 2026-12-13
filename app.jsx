@@ -3432,6 +3432,7 @@ function MgrTuition() {
           {cat && (
             <div className="pwd-tr-sub">
               {cat.key === 'S1_TRIAL_NOW' || cat.key === 'S1_TRIAL_48' ? '已自動填入（$5,599 扣減試堂費 $499），可修改。'
+                : cat.key === 'S12_RENEW' ? (sel.s1Orig > 0 ? '已自動填入 S1 原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '）＋ S2 $5,599，可修改。' : '找不到第一次報讀 S1 金額，請人手輸入（S1 原價＋S2 $5,599）。')
                 : cat.key === 'S1_RENEW' ? (sel.s1Orig > 0 ? '已自動填入首次報讀的原價（' + sel.s1OrigDate + ' $' + Number(sel.s1Orig).toLocaleString() + '），可修改。' : '找不到第一次報讀金額，請人手輸入原價。')
                 : cat.comm === 'club' ? '已按月費級別自動填入，可修改。月費毋須選擇銷售導師，佣金按會籍提名計算。'
                 : '已按類別自動填入，可修改。'}
@@ -3453,7 +3454,7 @@ function MgrTuition() {
           {cat && (
             <div className="pwd-tr-hint" style={{ color: 'var(--pw-navy-deep)' }}>
               <b>將寫入：</b>{cat.svc} ${amt > 0 ? amt.toLocaleString() : '—'}<br />
-              {cat.comm === 'club' ? (cat.lessons === '無限' ? '每月無限堂' : '每月 ' + cat.lessons + ' 堂') + '（會員配額由店長開會員時設定）' : cat.key === 'S12_NEW' ? 'S1 +10 堂（含送 1 堂）、S2 +4 堂 · 有效期由第一堂起計 3 個月' : (cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1') + ' 尚餘 +' + cat.lessons + ' 堂 · 有效期由第一堂起計 3 個月'}<br />
+              {cat.comm === 'club' ? (cat.lessons === '無限' ? '每月無限堂' : '每月 ' + cat.lessons + ' 堂') + '（會員配額由店長開會員時設定）' : cat.key === 'S12_NEW' ? 'S1 +10 堂（含送 1 堂）、S2 +4 堂 · 有效期由第一堂起計 3 個月' : cat.key === 'S12_RENEW' ? 'S1 尚餘 +9 堂（續報，新一期有效期自動計）、S2 尚餘 +4 堂（升讀）' : (cat.svc.indexOf('S2') >= 0 ? 'S2' : 'S1') + ' 尚餘 +' + cat.lessons + ' 堂 · 有效期由第一堂起計 3 個月'}<br />
               佣金：{TUITION_COMM_TEXT[cat.comm]}
             </div>
           )}
