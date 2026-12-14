@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-12a';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-14b';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -705,6 +705,45 @@ function RateTable({ role, dept }) {
     </div>
   );
 }
+// [2026-12-14 Erica 定] 員工頁「本月 KPI 紀錄（系統）」——讀事故記錄簿管理層判定（N–R），
+// 員工即時見到計入自己 KPI 嘅事故，唔使等出佣金先知被扣分。
+// 規則：只顯示「計入個人／計入團隊」；計入個人只有責任員工見；計入團隊同部門全部見（店長見全店）。
+function IncidentRecords({ staff, month }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setItems(null);
+    pwApi('myIncidents', { staffId: staff.id, month })
+      .then(r => { if (alive) setItems(r && r.ok ? r.items : []); })
+      .catch(() => { if (alive) setItems([]); });
+    return () => { alive = false; };
+  }, [staff.id, month]);
+  if (items === null) return null;
+  return (
+    <div className="pwd-clauses">
+      <div className="pwd-clauses-head" style={{ color: 'var(--pw-ink)' }}>
+        <span className="pwd-clauses-ico">📋</span>
+        <span>本月 KPI 紀錄（系統）— 管理層判定後即時顯示</span>
+      </div>
+      {items.length === 0
+        ? <div className="pwd-clause"><span className="pwd-clause-dot" style={{ background: 'var(--pw-success)' }} />
+            <div className="pwd-clause-text"><b>本月暫時冇計入你 KPI 嘅事故紀錄</b></div></div>
+        : items.map(it => (
+          <div key={it.id} className="pwd-clause hit">
+            <span className="pwd-clause-dot" />
+            <div className="pwd-clause-text">
+              <b>{it.type || '事故'}{it.dog ? ' · ' + it.dog : ''}</b>
+              <span className="pwd-clause-sub">{it.date} · {it.dept}{it.level ? ' · ' + it.level : ''} · 責任員工：{it.who || '—'}</span>
+              {it.reason ? <span className="pwd-clause-sub" style={{ color: 'var(--pw-ink-soft)', fontWeight: 600 }}>判定理由：{it.reason}</span> : null}
+            </div>
+            <span className="pwd-clause-tag hit">{it.judge === '計入個人' ? '計入個人' : (it.mine ? '計入團隊' : '團隊 · 同部門')}</span>
+          </div>
+        ))}
+      <div className="pwd-clause-sub" style={{ padding: '0 2px' }}>如對判定有疑問，請盡快向管理層查詢。</div>
+    </div>
+  );
+}
+
 function KpiClauses({ lateLeave, dogEscape }) {
   const lateTriggered = lateLeave >= 3;
   return (
@@ -1214,6 +1253,7 @@ function IndividualView({ staff, calc, items, kpi, team, lateLeave, dogEscape, c
       <CommissionHistory history={history} current={actualTotal} monthLabel={monthLabel} isMktg={isMktg} />
       <div className="pwd-kpi-divider"><span>KPI 結算 · 月底由{isMktg ? '管理層' : '店長'}評核</span></div>
       <KpiCard role={kpiRoleOf(staff)} items={items} score={score} kpi={kpi} editable={false} />
+      <IncidentRecords staff={staff} month={month} />
       {/* [2026-09-21] 兩條否決條款對內容與流量部都唔適用,所以成張卡唔 render——
           顯示一張「唔會觸發」嘅警告卡,只會令人以為自己受約束。 */}
       {!isMktg && <KpiClauses lateLeave={lateLeave} dogEscape={dogEscape} />}
