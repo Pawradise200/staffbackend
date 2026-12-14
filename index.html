@@ -303,6 +303,11 @@ img { display: block; }
 .pwd-clause-sub { font-size: 10.5px; font-weight: 700; color: var(--pw-ink-mute); }
 .pwd-clause-tag { font-size: 10px; font-weight: 900; color: var(--pw-ink-mute); background: var(--pw-paper); border-radius: var(--pw-r-pill); padding: 4px 9px; flex-shrink: 0; white-space: nowrap; }
 .pwd-clause-tag.hit { background: var(--pw-danger); color: #fff; }
+.pwd-kpi-auto { background: var(--pw-danger-bg) !important; color: var(--pw-danger) !important; }
+.pwd-kpi-item.locked { cursor: not-allowed; }
+.pwd-auto-item { font-size: 11px; font-weight: 900; color: var(--pw-navy); margin-top: 3px; line-height: 1.4; }
+.pwd-clause.hit .pwd-auto-item { color: var(--pw-danger); }
+.pwd-auto-del { border: 0; background: var(--pw-paper); color: var(--pw-ink-mute); font: inherit; font-size: 10px; font-weight: 800; border-radius: var(--pw-r-pill); padding: 4px 8px; cursor: pointer; flex-shrink: 0; }
 
 /* Year-end pool */
 .pwd-pool { display: flex; align-items: center; gap: 11px; background: #FFF7E8; border: 1.5px solid var(--pw-gold); border-radius: var(--pw-r-lg); padding: 12px 14px; }
@@ -629,7 +634,7 @@ img { display: block; }
 <script defer src="react.production.min.js"></script>
 <script defer src="react-dom.production.min.js"></script>
 
-<script defer src="app.js?v=20261214b"></script>
+<script defer src="app.js?v=20261214c"></script>
 <script>
 // PWA：註冊 service worker（本機 file:// 或唔支援嘅環境會靜靜跳過）
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
