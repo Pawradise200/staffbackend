@@ -12,7 +12,7 @@ const {
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-12a'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-14b'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = ''; // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -1527,6 +1527,72 @@ function RateTable({
     className: "pwd-rate-note"
   }, r.note)))));
 }
+// [2026-12-14 Erica 定] 員工頁「本月 KPI 紀錄（系統）」——讀事故記錄簿管理層判定（N–R），
+// 員工即時見到計入自己 KPI 嘅事故，唔使等出佣金先知被扣分。
+// 規則：只顯示「計入個人／計入團隊」；計入個人只有責任員工見；計入團隊同部門全部見（店長見全店）。
+function IncidentRecords({
+  staff,
+  month
+}) {
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setItems(null);
+    pwApi('myIncidents', {
+      staffId: staff.id,
+      month
+    }).then(r => {
+      if (alive) setItems(r && r.ok ? r.items : []);
+    }).catch(() => {
+      if (alive) setItems([]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [staff.id, month]);
+  if (items === null) return null;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "pwd-clauses"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pwd-clauses-head",
+    style: {
+      color: 'var(--pw-ink)'
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "pwd-clauses-ico"
+  }, "\uD83D\uDCCB"), /*#__PURE__*/React.createElement("span", null, "\u672C\u6708 KPI \u7D00\u9304\uFF08\u7CFB\u7D71\uFF09\u2014 \u7BA1\u7406\u5C64\u5224\u5B9A\u5F8C\u5373\u6642\u986F\u793A")), items.length === 0 ? /*#__PURE__*/React.createElement("div", {
+    className: "pwd-clause"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "pwd-clause-dot",
+    style: {
+      background: 'var(--pw-success)'
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-clause-text"
+  }, /*#__PURE__*/React.createElement("b", null, "\u672C\u6708\u66AB\u6642\u5187\u8A08\u5165\u4F60 KPI \u5605\u4E8B\u6545\u7D00\u9304"))) : items.map(it => /*#__PURE__*/React.createElement("div", {
+    key: it.id,
+    className: "pwd-clause hit"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "pwd-clause-dot"
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-clause-text"
+  }, /*#__PURE__*/React.createElement("b", null, it.type || '事故', it.dog ? ' · ' + it.dog : ''), /*#__PURE__*/React.createElement("span", {
+    className: "pwd-clause-sub"
+  }, it.date, " \xB7 ", it.dept, it.level ? ' · ' + it.level : '', " \xB7 \u8CAC\u4EFB\u54E1\u5DE5\uFF1A", it.who || '—'), it.reason ? /*#__PURE__*/React.createElement("span", {
+    className: "pwd-clause-sub",
+    style: {
+      color: 'var(--pw-ink-soft)',
+      fontWeight: 600
+    }
+  }, "\u5224\u5B9A\u7406\u7531\uFF1A", it.reason) : null), /*#__PURE__*/React.createElement("span", {
+    className: "pwd-clause-tag hit"
+  }, it.judge === '計入個人' ? '計入個人' : it.mine ? '計入團隊' : '團隊 · 同部門'))), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-clause-sub",
+    style: {
+      padding: '0 2px'
+    }
+  }, "\u5982\u5C0D\u5224\u5B9A\u6709\u7591\u554F\uFF0C\u8ACB\u76E1\u5FEB\u5411\u7BA1\u7406\u5C64\u67E5\u8A62\u3002"));
+}
 function KpiClauses({
   lateLeave,
   dogEscape
@@ -2405,6 +2471,9 @@ function IndividualView({
     score: score,
     kpi: kpi,
     editable: false
+  }), /*#__PURE__*/React.createElement(IncidentRecords, {
+    staff: staff,
+    month: month
   }), !isMktg && /*#__PURE__*/React.createElement(KpiClauses, {
     lateLeave: lateLeave,
     dogEscape: dogEscape
