@@ -7,7 +7,7 @@ const { useState, useEffect, useRef } = React;
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-14d';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-14e';  // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = '';  // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -4155,6 +4155,48 @@ function MgrSpotCheck({ month, mgrData, onSaved }) {
   );
 }
 
+// ── 月尾抽查確認 ──
+// [2026-12-14 Erica 定] 投訴、漏嘢等由店長手動記入「KPI 抽查」。每月 25 號起（及下月頭 5 日補做上月），
+// 店長頁彈出確認：未有記錄嘅同事，要店長確認「本月冇任何投訴／漏嘢等錯誤」，留紀錄以示有人負責。
+function MgrSpotConfirm({ onGo }) {
+  const d = new Date(), day = d.getDate();
+  const target = day >= 25 ? currentMonth() : day <= 5 ? (() => { const x = new Date(d.getFullYear(), d.getMonth() - 1, 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); })() : null;
+  const [info, setInfo] = useState(null);
+  const [by, setBy] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  function load() { if (!target) return; pwApi('kpiSpotConfirmGet', { month: target }).then(r => { if (r && r.ok) setInfo(r); }).catch(() => {}); }
+  useEffect(load, [target]);
+  if (!target || !info) return null;
+  const [y, m] = target.split('-');
+  const lbl = y + ' 年 ' + parseInt(m, 10) + ' 月';
+  if (info.confirmed) return <div className="pwd-card pwd-block pwd-spotok">✓ {lbl} KPI 抽查已由 {info.confirmed.by} 於 {info.confirmed.at} 確認</div>;
+  const none = info.staff.filter(x => !x.n), withRec = info.staff.filter(x => x.n);
+  async function confirm() {
+    if (!by.trim()) { setErr('請填確認人'); return; }
+    setBusy(true); setErr('');
+    try { const r = await pwApi('kpiSpotConfirmSave', { month: target, by: by.trim() }); if (r && r.ok) load(); else setErr((r && r.error) || '儲存失敗'); }
+    catch (e) { setErr('網絡錯誤，請再試'); }
+    setBusy(false);
+  }
+  return (
+    <div className="pwd-card pwd-block pwd-spotconfirm">
+      <div className="pwd-eyebrow">📝 {lbl} KPI 抽查 · 月尾確認</div>
+      <div className="pwd-spot-q">本月有冇同事被投訴、漏嘢、執錯嘢、衛生投訴、儀容不符或相片不足？有就先去「KPI 抽查」補記。</div>
+      {withRec.length > 0 && <div className="pwd-cc-std">已有記錄：{withRec.map(x => x.name + ' ' + x.n + ' 宗').join('、')}</div>}
+      <div className="pwd-cc-std" style={{ marginTop: 4 }}>未有記錄：<b>{none.map(x => x.name).join('、') || '—'}</b></div>
+      <div className="pwd-spot-row">
+        <button type="button" className="pwd-swap-toggle" onClick={onGo}>去 KPI 抽查補記</button>
+      </div>
+      <div className="pwd-mgr-field" style={{ marginTop: 12 }}><label>確認人 <b>*</b></label>
+        <input className="pwd-input" type="text" autoComplete="off" placeholder="你的名字" value={by} onChange={e => setBy(e.target.value)} />
+      </div>
+      {err && <div className="pwd-mgr-saved" style={{ color: 'var(--pw-danger)' }}>{err}</div>}
+      <button className="pwd-mgr-savebtn" style={{ marginTop: 10 }} disabled={busy} onClick={confirm}>{busy ? '儲存中…' : '確認：未有記錄嘅同事本月冇以上錯誤'}</button>
+    </div>
+  );
+}
+
 // ── ManagerPanel ──
 function ManagerPanel({ month, unlocked, mgrData, onUnlock, onLock, area, onAreaChange, onSaved }) {
   if (!unlocked) return <ManagerGate onUnlock={onUnlock} />;
@@ -4168,6 +4210,7 @@ function ManagerPanel({ month, unlocked, mgrData, onUnlock, onLock, area, onArea
       </div>
       <MgrCleanReminder />
       <MgrTodo items={mgrData.mgrTodo} />
+      <MgrSpotConfirm onGo={() => onAreaChange('spot')} />
       <div className="pwd-mgr-nav">
         {MGR_AREAS.map(a => (
           <button key={a.key} className={'pwd-mgr-navbtn' + (area === a.key ? ' on' : '')} onClick={() => onAreaChange(a.key)}>{a.label}</button>

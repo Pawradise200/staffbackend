@@ -12,7 +12,7 @@ const {
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-14d'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-14e'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = ''; // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -7622,6 +7622,103 @@ function MgrSpotCheck({
   }));
 }
 
+// ── 月尾抽查確認 ──
+// [2026-12-14 Erica 定] 投訴、漏嘢等由店長手動記入「KPI 抽查」。每月 25 號起（及下月頭 5 日補做上月），
+// 店長頁彈出確認：未有記錄嘅同事，要店長確認「本月冇任何投訴／漏嘢等錯誤」，留紀錄以示有人負責。
+function MgrSpotConfirm({
+  onGo
+}) {
+  const d = new Date(),
+    day = d.getDate();
+  const target = day >= 25 ? currentMonth() : day <= 5 ? (() => {
+    const x = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+    return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
+  })() : null;
+  const [info, setInfo] = useState(null);
+  const [by, setBy] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  function load() {
+    if (!target) return;
+    pwApi('kpiSpotConfirmGet', {
+      month: target
+    }).then(r => {
+      if (r && r.ok) setInfo(r);
+    }).catch(() => {});
+  }
+  useEffect(load, [target]);
+  if (!target || !info) return null;
+  const [y, m] = target.split('-');
+  const lbl = y + ' 年 ' + parseInt(m, 10) + ' 月';
+  if (info.confirmed) return /*#__PURE__*/React.createElement("div", {
+    className: "pwd-card pwd-block pwd-spotok"
+  }, "\u2713 ", lbl, " KPI \u62BD\u67E5\u5DF2\u7531 ", info.confirmed.by, " \u65BC ", info.confirmed.at, " \u78BA\u8A8D");
+  const none = info.staff.filter(x => !x.n),
+    withRec = info.staff.filter(x => x.n);
+  async function confirm() {
+    if (!by.trim()) {
+      setErr('請填確認人');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await pwApi('kpiSpotConfirmSave', {
+        month: target,
+        by: by.trim()
+      });
+      if (r && r.ok) load();else setErr(r && r.error || '儲存失敗');
+    } catch (e) {
+      setErr('網絡錯誤，請再試');
+    }
+    setBusy(false);
+  }
+  return /*#__PURE__*/React.createElement("div", {
+    className: "pwd-card pwd-block pwd-spotconfirm"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pwd-eyebrow"
+  }, "\uD83D\uDCDD ", lbl, " KPI \u62BD\u67E5 \xB7 \u6708\u5C3E\u78BA\u8A8D"), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-spot-q"
+  }, "\u672C\u6708\u6709\u5187\u540C\u4E8B\u88AB\u6295\u8A34\u3001\u6F0F\u5622\u3001\u57F7\u932F\u5622\u3001\u885B\u751F\u6295\u8A34\u3001\u5100\u5BB9\u4E0D\u7B26\u6216\u76F8\u7247\u4E0D\u8DB3\uFF1F\u6709\u5C31\u5148\u53BB\u300CKPI \u62BD\u67E5\u300D\u88DC\u8A18\u3002"), withRec.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "pwd-cc-std"
+  }, "\u5DF2\u6709\u8A18\u9304\uFF1A", withRec.map(x => x.name + ' ' + x.n + ' 宗').join('、')), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-cc-std",
+    style: {
+      marginTop: 4
+    }
+  }, "\u672A\u6709\u8A18\u9304\uFF1A", /*#__PURE__*/React.createElement("b", null, none.map(x => x.name).join('、') || '—')), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-spot-row"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "pwd-swap-toggle",
+    onClick: onGo
+  }, "\u53BB KPI \u62BD\u67E5\u88DC\u8A18")), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-mgr-field",
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("label", null, "\u78BA\u8A8D\u4EBA ", /*#__PURE__*/React.createElement("b", null, "*")), /*#__PURE__*/React.createElement("input", {
+    className: "pwd-input",
+    type: "text",
+    autoComplete: "off",
+    placeholder: "\u4F60\u7684\u540D\u5B57",
+    value: by,
+    onChange: e => setBy(e.target.value)
+  })), err && /*#__PURE__*/React.createElement("div", {
+    className: "pwd-mgr-saved",
+    style: {
+      color: 'var(--pw-danger)'
+    }
+  }, err), /*#__PURE__*/React.createElement("button", {
+    className: "pwd-mgr-savebtn",
+    style: {
+      marginTop: 10
+    },
+    disabled: busy,
+    onClick: confirm
+  }, busy ? '儲存中…' : '確認：未有記錄嘅同事本月冇以上錯誤'));
+}
+
 // ── ManagerPanel ──
 function ManagerPanel({
   month,
@@ -7659,6 +7756,8 @@ function ManagerPanel({
     onClick: onLock
   }, "\uD83D\uDD12 \u9396\u5B9A")), /*#__PURE__*/React.createElement(MgrCleanReminder, null), /*#__PURE__*/React.createElement(MgrTodo, {
     items: mgrData.mgrTodo
+  }), /*#__PURE__*/React.createElement(MgrSpotConfirm, {
+    onGo: () => onAreaChange('spot')
   }), /*#__PURE__*/React.createElement("div", {
     className: "pwd-mgr-nav"
   }, MGR_AREAS.map(a => /*#__PURE__*/React.createElement("button", {

@@ -310,6 +310,10 @@ img { display: block; }
 .pwd-clause.ok { background: var(--pw-success-bg); border-color: var(--pw-success); }
 .pwd-clause.ok .pwd-clause-dot { background: var(--pw-success); }
 .pwd-clause-tag.ok { background: var(--pw-success); color: #fff; }
+.pwd-spotconfirm { border: 2px solid var(--pw-gold); }
+.pwd-spot-q { font-size: 13px; font-weight: 800; color: var(--pw-ink); margin: 8px 0; line-height: 1.5; }
+.pwd-spot-row { margin-top: 8px; }
+.pwd-spotok { font-size: 12.5px; font-weight: 800; color: var(--pw-success); }
 .pwd-auto-del { border: 0; background: var(--pw-paper); color: var(--pw-ink-mute); font: inherit; font-size: 10px; font-weight: 800; border-radius: var(--pw-r-pill); padding: 4px 8px; cursor: pointer; flex-shrink: 0; }
 
 /* Year-end pool */
@@ -637,7 +641,7 @@ img { display: block; }
 <script defer src="react.production.min.js"></script>
 <script defer src="react-dom.production.min.js"></script>
 
-<script defer src="app.js?v=20261214d"></script>
+<script defer src="app.js?v=20261214e"></script>
 <script>
 // PWA：註冊 service worker（本機 file:// 或唔支援嘅環境會靜靜跳過）
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
