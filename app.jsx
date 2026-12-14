@@ -709,7 +709,8 @@ function RateTable({ role, dept }) {
 // 後端（getKpiEval）由四個來源計：事故記錄簿（管理層判定）、Leads 紅色格（逾期記錄）、
 // 清潔突擊檢查、KPI 日常抽查。每條記錄寫明扣邊個 KPI 項目、本月第幾次、容許幾次。
 // 超過容許次數 → 該項自動 ✕，店長唔可以人手改返 ✓。員工即時見到，唔使等出佣金先知。
-const AUTO_SRC_ICO = { '事故': '🚨', '紅色格': '🟥', '清潔巡查': '🧽', '抽查': '🔍' };
+const AUTO_SRC_ICO = { '事故': '🚨', '紅色格': '🟥', '清潔巡查': '🧽', '抽查': '🔍', '系統數字': '📊', '內容月曆': '🗓' };
+const AUTO_FIXED_TAG = { ok: '達標', pending: '月尾結算', hit: '已扣分' };
 function AutoKpiRecords({ role, records, title, onDelete }) {
   const recs = records || [];
   const items = roleKpi(role).items;
@@ -718,7 +719,7 @@ function AutoKpiRecords({ role, records, title, onDelete }) {
     <div className="pwd-clauses">
       <div className="pwd-clauses-head" style={{ color: 'var(--pw-ink)' }}>
         <span className="pwd-clauses-ico">📋</span>
-        <span>{title || '本月 KPI 扣分記錄（系統自動計）'}</span>
+        <span>{title || '本月 KPI 記錄（系統自動計）'}</span>
       </div>
       {recs.length === 0
         ? <div className="pwd-clause"><span className="pwd-clause-dot" style={{ background: 'var(--pw-success)' }} />
@@ -726,20 +727,22 @@ function AutoKpiRecords({ role, records, title, onDelete }) {
               <span className="pwd-clause-sub">事故判定、Leads 紅色格、清潔巡查、日常抽查一有記錄就會喺度出現</span></div></div>
         : recs.map((r, i) => {
           const it = itemOf(r.item);
-          const status = r.veto ? '否決條款' : !it ? '只作記錄' : r.hit ? '已扣分' : '未扣分';
+          const status = r.veto ? '否決條款' : r.fixed ? AUTO_FIXED_TAG[r.fixed] : !it ? '只作記錄' : r.hit ? '已扣分' : '未扣分';
           return (
-            <div key={i} className={'pwd-clause' + (r.hit || r.veto ? ' hit' : '')}>
+            <div key={i} className={'pwd-clause' + (r.hit || r.veto ? ' hit' : r.fixed === 'ok' ? ' ok' : '')}>
               <span className="pwd-clause-dot" />
               <div className="pwd-clause-text">
                 <b>{AUTO_SRC_ICO[r.src] || '•'} {r.src}｜{r.title}</b>
-                <span className="pwd-clause-sub">{r.date} · {r.detail}{r.scope === '團隊' ? ' · 團隊計' : ''}</span>
+                <span className="pwd-clause-sub">{r.fixed ? '本月' : r.date} · {r.detail}{r.scope === '團隊' ? ' · 團隊計' : ''}</span>
                 {r.reason ? <span className="pwd-clause-sub" style={{ color: 'var(--pw-ink-soft)', fontWeight: 600 }}>{r.src === '事故' ? '判定理由' : '說明'}：{r.reason}</span> : null}
-                {it
-                  ? <span className="pwd-auto-item">扣分項目：{it.text.split(/[(（]/)[0].trim()}（{it.weight} 分）· 本月第 {r.n} 次，容許 {r.allow} 次{r.hit ? ' → 此項 ✕' : ' → 未扣'}</span>
+                {it && r.fixed
+                  ? <span className="pwd-auto-item">KPI 項目：{it.text.split(/[(（:：]/)[0].trim()}（{it.weight} 分）· {r.fixed === 'ok' ? '已達標' : r.fixed === 'hit' ? '未達標 → 此項 ✕' : '月尾按最終數字判'}</span>
+                  : it
+                  ? <span className="pwd-auto-item">扣分項目：{it.text.split(/[(（:：]/)[0].trim()}（{it.weight} 分）· 本月第 {r.n} 次，容許 {r.allow} 次{r.hit ? ' → 此項 ✕' : ' → 未扣'}</span>
                   : (!r.veto ? <span className="pwd-auto-item">你嘅崗位冇對應項目，只作記錄</span> : null)}
                 {r.veto ? <span className="pwd-auto-item">觸發否決條款：狗狗走失，全店當月 KPI 為 0</span> : null}
               </div>
-              <span className={'pwd-clause-tag' + (r.hit || r.veto ? ' hit' : '')}>{status}</span>
+              <span className={'pwd-clause-tag' + (r.hit || r.veto ? ' hit' : r.fixed === 'ok' ? ' ok' : '')}>{status}</span>
               {onDelete && r.src === '抽查' && r.spotId ? <button className="pwd-auto-del" onClick={() => onDelete(r)}>刪除</button> : null}
             </div>
           );
@@ -3005,6 +3008,9 @@ function OwnerOverview({ month, dash, mgrUnlocked, mgrData, onUnlock, onSaved, v
   if (view === 'staff') return (
     <>
       <OwnerKpiEntry month={month} mgrData={mgrData} onPick={setEvalId} />
+      {/* [2026-12-14] 管理層睇到 WhatsApp 投訴／漏嘢，喺度直接記錄（同店長「KPI 抽查」同一份記錄） */}
+      <div className="pwd-kpi-divider"><span>KPI 抽查 · 投訴／漏嘢記錄</span></div>
+      <MgrSpotCheck month={month} mgrData={mgrData} onSaved={onSaved} />
       <OwnerLongLeave mgrData={mgrData} />
       <MgrLeave month={month} mgrData={mgrData} roles={['manager', 'marketing']} />
     </>
@@ -4062,6 +4068,17 @@ function MgrTodo({ items }) {
 // 系統按「容許次數」自動計：超過就該項 ✕，員工即時喺自己頁面見到記錄同原因。
 const SPOT_EXCLUDE = ['m1', 'm3', 'm4', 'm7', 'c1', 'c2'];   // 用系統數字計嘅項目，唔使抽查
 const SPOT_ALLOW = { j1: 1, s1: 1, j2: 3, s2: 3, j4: 2, s4: 2, t1: 1, a1: 1, t3: 1, t5: 2, a3: 2, m2: 1 };   // 同後端 KA_SPOT_ALLOW 一致
+// [2026-12-14 Erica 定] 投訴同漏嘢由管理層／店長經 WhatsApp 等得知後，喺「KPI 抽查」記錄；揀類型自動帶出對應 KPI 項目
+const SPOT_TYPES = [
+  { key: '客戶投訴', map: { junior: 'j1', senior: 's1', tutor: 't1', assistant: 'a1', manager: 'm2' } },
+  { key: '漏嘢／執錯嘢', map: { junior: 'j2', senior: 's2', tutor: 't5', assistant: 'a3' } },
+  { key: '衛生投訴', map: { junior: 'j4', senior: 's4', tutor: 't7', assistant: 'a5' } },
+  { key: '相片／影片不足', map: { junior: 'j3', senior: 's3', tutor: 't6', assistant: 'a4' } },
+  { key: '評估報告未當日交付', map: { tutor: 't4' } },
+  { key: '學員記錄錯漏', map: { tutor: 't5' } },
+  { key: '儀容制服', map: { junior: 'j5', assistant: 'a6' } },
+  { key: '其他', map: {} },
+];
 function todayISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function MgrSpotCheck({ month, mgrData, onSaved }) {
   const list = mgrData.staffList.filter(s => s.role !== 'owner');
@@ -4070,6 +4087,7 @@ function MgrSpotCheck({ month, mgrData, onSaved }) {
   const role = staff ? kpiRoleOf(staff) : 'junior';
   const opts = roleKpi(role).items.filter(it => !SPOT_EXCLUDE.includes(it.id));
   const [item, setItem] = useState('');
+  const [typ, setTyp] = useState('');
   const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState('');
   const [by, setBy] = useState('');
@@ -4080,7 +4098,8 @@ function MgrSpotCheck({ month, mgrData, onSaved }) {
     if (!item) return { ok: false, error: '請揀 KPI 項目' };
     if (!note.trim()) return { ok: false, error: '請寫明不合格詳情' };
     if (!by.trim()) return { ok: false, error: '請填記錄人' };
-    const r = await pwApi('kpiSpotSave', { staffId: staff.id, item, date, note: note.trim(), by: by.trim() });
+    if (!typ) return { ok: false, error: '請揀類型' };
+    const r = await pwApi('kpiSpotSave', { staffId: staff.id, item, date, note: '【' + typ + '】' + note.trim(), by: by.trim() });
     if (r && r.ok !== false) { setNote(''); if (onSaved) { try { await onSaved(); } catch (e) {} } }
     return r;
   }
@@ -4095,7 +4114,7 @@ function MgrSpotCheck({ month, mgrData, onSaved }) {
     <div className="pwd-mgr-stack">
       <div className="pwd-mgr-people">
         {list.map(s => (
-          <button key={s.id} className={'pwd-mgr-person' + (sel == s.id ? ' on' : '')} onClick={() => { setSel(s.id); setItem(''); }}>
+          <button key={s.id} className={'pwd-mgr-person' + (sel == s.id ? ' on' : '')} onClick={() => { setSel(s.id); setItem(''); setTyp(''); }}>
             <span className="pwd-mgr-person-ava">{s.initial}</span>{s.name}
           </button>
         ))}
@@ -4103,6 +4122,15 @@ function MgrSpotCheck({ month, mgrData, onSaved }) {
       <div className="pwd-card pwd-block">
         <div className="pwd-eyebrow">🔍 記錄抽查不合格 · {staff.name} · {roleKpi(role).label}</div>
         <div className="pwd-mgr-fieldgrid">
+          <div className="pwd-mgr-field"><label>類型 <b>*</b></label>
+            <div className="pwd-mgr-people" style={{ flexWrap: 'wrap' }}>
+              {SPOT_TYPES.filter(t => t.key === '其他' || t.map[role]).map(t => (
+                <button key={t.key} type="button" className={'pwd-mgr-person' + (typ === t.key ? ' on' : '')} style={{ paddingLeft: 14 }}
+                  onClick={() => { setTyp(t.key); if (t.map[role]) setItem(t.map[role]); }}>{t.key}</button>
+              ))}
+            </div>
+            <div className="pwd-cc-std" style={{ marginTop: 6 }}>客戶投訴會同時計入店長「全店投訴」；酒店團隊項目會計入酒店部全部照顧員</div>
+          </div>
           <div className="pwd-mgr-field"><label>KPI 項目 <b>*</b></label>
             <select className="pwd-input" value={item} onChange={e => setItem(e.target.value)}>
               <option value="">請揀扣分項目</option>
@@ -4114,7 +4142,7 @@ function MgrSpotCheck({ month, mgrData, onSaved }) {
             <input className="pwd-input" type="date" value={date} onChange={e => setDate(e.target.value)} />
           </div>
           <div className="pwd-mgr-field"><label>不合格詳情 <b>*</b></label>
-            <input className="pwd-input" type="text" autoComplete="off" placeholder="例如：Bella 評估報告翌日先交家長" value={note} onChange={e => setNote(e.target.value)} />
+            <input className="pwd-input" type="text" autoComplete="off" placeholder="例如：Bella 家長 WhatsApp 投訴接回時漏咗牽繩" value={note} onChange={e => setNote(e.target.value)} />
           </div>
           <div className="pwd-mgr-field"><label>記錄人 <b>*</b></label>
             <input className="pwd-input" type="text" autoComplete="off" placeholder="你的名字" value={by} onChange={e => setBy(e.target.value)} />

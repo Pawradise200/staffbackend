@@ -1538,7 +1538,14 @@ const AUTO_SRC_ICO = {
   '事故': '🚨',
   '紅色格': '🟥',
   '清潔巡查': '🧽',
-  '抽查': '🔍'
+  '抽查': '🔍',
+  '系統數字': '📊',
+  '內容月曆': '🗓'
+};
+const AUTO_FIXED_TAG = {
+  ok: '達標',
+  pending: '月尾結算',
+  hit: '已扣分'
 };
 function AutoKpiRecords({
   role,
@@ -1558,7 +1565,7 @@ function AutoKpiRecords({
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "pwd-clauses-ico"
-  }, "\uD83D\uDCCB"), /*#__PURE__*/React.createElement("span", null, title || '本月 KPI 扣分記錄（系統自動計）')), recs.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, "\uD83D\uDCCB"), /*#__PURE__*/React.createElement("span", null, title || '本月 KPI 記錄（系統自動計）')), recs.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "pwd-clause"
   }, /*#__PURE__*/React.createElement("span", {
     className: "pwd-clause-dot",
@@ -1571,30 +1578,32 @@ function AutoKpiRecords({
     className: "pwd-clause-sub"
   }, "\u4E8B\u6545\u5224\u5B9A\u3001Leads \u7D05\u8272\u683C\u3001\u6E05\u6F54\u5DE1\u67E5\u3001\u65E5\u5E38\u62BD\u67E5\u4E00\u6709\u8A18\u9304\u5C31\u6703\u55BA\u5EA6\u51FA\u73FE"))) : recs.map((r, i) => {
     const it = itemOf(r.item);
-    const status = r.veto ? '否決條款' : !it ? '只作記錄' : r.hit ? '已扣分' : '未扣分';
+    const status = r.veto ? '否決條款' : r.fixed ? AUTO_FIXED_TAG[r.fixed] : !it ? '只作記錄' : r.hit ? '已扣分' : '未扣分';
     return /*#__PURE__*/React.createElement("div", {
       key: i,
-      className: 'pwd-clause' + (r.hit || r.veto ? ' hit' : '')
+      className: 'pwd-clause' + (r.hit || r.veto ? ' hit' : r.fixed === 'ok' ? ' ok' : '')
     }, /*#__PURE__*/React.createElement("span", {
       className: "pwd-clause-dot"
     }), /*#__PURE__*/React.createElement("div", {
       className: "pwd-clause-text"
     }, /*#__PURE__*/React.createElement("b", null, AUTO_SRC_ICO[r.src] || '•', " ", r.src, "\uFF5C", r.title), /*#__PURE__*/React.createElement("span", {
       className: "pwd-clause-sub"
-    }, r.date, " \xB7 ", r.detail, r.scope === '團隊' ? ' · 團隊計' : ''), r.reason ? /*#__PURE__*/React.createElement("span", {
+    }, r.fixed ? '本月' : r.date, " \xB7 ", r.detail, r.scope === '團隊' ? ' · 團隊計' : ''), r.reason ? /*#__PURE__*/React.createElement("span", {
       className: "pwd-clause-sub",
       style: {
         color: 'var(--pw-ink-soft)',
         fontWeight: 600
       }
-    }, r.src === '事故' ? '判定理由' : '說明', "\uFF1A", r.reason) : null, it ? /*#__PURE__*/React.createElement("span", {
+    }, r.src === '事故' ? '判定理由' : '說明', "\uFF1A", r.reason) : null, it && r.fixed ? /*#__PURE__*/React.createElement("span", {
       className: "pwd-auto-item"
-    }, "\u6263\u5206\u9805\u76EE\uFF1A", it.text.split(/[(（]/)[0].trim(), "\uFF08", it.weight, " \u5206\uFF09\xB7 \u672C\u6708\u7B2C ", r.n, " \u6B21\uFF0C\u5BB9\u8A31 ", r.allow, " \u6B21", r.hit ? ' → 此項 ✕' : ' → 未扣') : !r.veto ? /*#__PURE__*/React.createElement("span", {
+    }, "KPI \u9805\u76EE\uFF1A", it.text.split(/[(（:：]/)[0].trim(), "\uFF08", it.weight, " \u5206\uFF09\xB7 ", r.fixed === 'ok' ? '已達標' : r.fixed === 'hit' ? '未達標 → 此項 ✕' : '月尾按最終數字判') : it ? /*#__PURE__*/React.createElement("span", {
+      className: "pwd-auto-item"
+    }, "\u6263\u5206\u9805\u76EE\uFF1A", it.text.split(/[(（:：]/)[0].trim(), "\uFF08", it.weight, " \u5206\uFF09\xB7 \u672C\u6708\u7B2C ", r.n, " \u6B21\uFF0C\u5BB9\u8A31 ", r.allow, " \u6B21", r.hit ? ' → 此項 ✕' : ' → 未扣') : !r.veto ? /*#__PURE__*/React.createElement("span", {
       className: "pwd-auto-item"
     }, "\u4F60\u5605\u5D17\u4F4D\u5187\u5C0D\u61C9\u9805\u76EE\uFF0C\u53EA\u4F5C\u8A18\u9304") : null, r.veto ? /*#__PURE__*/React.createElement("span", {
       className: "pwd-auto-item"
     }, "\u89F8\u767C\u5426\u6C7A\u689D\u6B3E\uFF1A\u72D7\u72D7\u8D70\u5931\uFF0C\u5168\u5E97\u7576\u6708 KPI \u70BA 0") : null), /*#__PURE__*/React.createElement("span", {
-      className: 'pwd-clause-tag' + (r.hit || r.veto ? ' hit' : '')
+      className: 'pwd-clause-tag' + (r.hit || r.veto ? ' hit' : r.fixed === 'ok' ? ' ok' : '')
     }, status), onDelete && r.src === '抽查' && r.spotId ? /*#__PURE__*/React.createElement("button", {
       className: "pwd-auto-del",
       onClick: () => onDelete(r)
@@ -5737,6 +5746,12 @@ function OwnerOverview({
     month: month,
     mgrData: mgrData,
     onPick: setEvalId
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-kpi-divider"
+  }, /*#__PURE__*/React.createElement("span", null, "KPI \u62BD\u67E5 \xB7 \u6295\u8A34\uFF0F\u6F0F\u5622\u8A18\u9304")), /*#__PURE__*/React.createElement(MgrSpotCheck, {
+    month: month,
+    mgrData: mgrData,
+    onSaved: onSaved
   }), /*#__PURE__*/React.createElement(OwnerLongLeave, {
     mgrData: mgrData
   }), /*#__PURE__*/React.createElement(MgrLeave, {
@@ -7381,6 +7396,60 @@ const SPOT_ALLOW = {
   a3: 2,
   m2: 1
 }; // 同後端 KA_SPOT_ALLOW 一致
+// [2026-12-14 Erica 定] 投訴同漏嘢由管理層／店長經 WhatsApp 等得知後，喺「KPI 抽查」記錄；揀類型自動帶出對應 KPI 項目
+const SPOT_TYPES = [{
+  key: '客戶投訴',
+  map: {
+    junior: 'j1',
+    senior: 's1',
+    tutor: 't1',
+    assistant: 'a1',
+    manager: 'm2'
+  }
+}, {
+  key: '漏嘢／執錯嘢',
+  map: {
+    junior: 'j2',
+    senior: 's2',
+    tutor: 't5',
+    assistant: 'a3'
+  }
+}, {
+  key: '衛生投訴',
+  map: {
+    junior: 'j4',
+    senior: 's4',
+    tutor: 't7',
+    assistant: 'a5'
+  }
+}, {
+  key: '相片／影片不足',
+  map: {
+    junior: 'j3',
+    senior: 's3',
+    tutor: 't6',
+    assistant: 'a4'
+  }
+}, {
+  key: '評估報告未當日交付',
+  map: {
+    tutor: 't4'
+  }
+}, {
+  key: '學員記錄錯漏',
+  map: {
+    tutor: 't5'
+  }
+}, {
+  key: '儀容制服',
+  map: {
+    junior: 'j5',
+    assistant: 'a6'
+  }
+}, {
+  key: '其他',
+  map: {}
+}];
 function todayISO() {
   const d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -7396,6 +7465,7 @@ function MgrSpotCheck({
   const role = staff ? kpiRoleOf(staff) : 'junior';
   const opts = roleKpi(role).items.filter(it => !SPOT_EXCLUDE.includes(it.id));
   const [item, setItem] = useState('');
+  const [typ, setTyp] = useState('');
   const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState('');
   const [by, setBy] = useState('');
@@ -7415,11 +7485,15 @@ function MgrSpotCheck({
       ok: false,
       error: '請填記錄人'
     };
+    if (!typ) return {
+      ok: false,
+      error: '請揀類型'
+    };
     const r = await pwApi('kpiSpotSave', {
       staffId: staff.id,
       item,
       date,
-      note: note.trim(),
+      note: '【' + typ + '】' + note.trim(),
       by: by.trim()
     });
     if (r && r.ok !== false) {
@@ -7458,6 +7532,7 @@ function MgrSpotCheck({
     onClick: () => {
       setSel(s.id);
       setItem('');
+      setTyp('');
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "pwd-mgr-person-ava"
@@ -7468,6 +7543,29 @@ function MgrSpotCheck({
   }, "\uD83D\uDD0D \u8A18\u9304\u62BD\u67E5\u4E0D\u5408\u683C \xB7 ", staff.name, " \xB7 ", roleKpi(role).label), /*#__PURE__*/React.createElement("div", {
     className: "pwd-mgr-fieldgrid"
   }, /*#__PURE__*/React.createElement("div", {
+    className: "pwd-mgr-field"
+  }, /*#__PURE__*/React.createElement("label", null, "\u985E\u578B ", /*#__PURE__*/React.createElement("b", null, "*")), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-mgr-people",
+    style: {
+      flexWrap: 'wrap'
+    }
+  }, SPOT_TYPES.filter(t => t.key === '其他' || t.map[role]).map(t => /*#__PURE__*/React.createElement("button", {
+    key: t.key,
+    type: "button",
+    className: 'pwd-mgr-person' + (typ === t.key ? ' on' : ''),
+    style: {
+      paddingLeft: 14
+    },
+    onClick: () => {
+      setTyp(t.key);
+      if (t.map[role]) setItem(t.map[role]);
+    }
+  }, t.key))), /*#__PURE__*/React.createElement("div", {
+    className: "pwd-cc-std",
+    style: {
+      marginTop: 6
+    }
+  }, "\u5BA2\u6236\u6295\u8A34\u6703\u540C\u6642\u8A08\u5165\u5E97\u9577\u300C\u5168\u5E97\u6295\u8A34\u300D\uFF1B\u9152\u5E97\u5718\u968A\u9805\u76EE\u6703\u8A08\u5165\u9152\u5E97\u90E8\u5168\u90E8\u7167\u9867\u54E1")), /*#__PURE__*/React.createElement("div", {
     className: "pwd-mgr-field"
   }, /*#__PURE__*/React.createElement("label", null, "KPI \u9805\u76EE ", /*#__PURE__*/React.createElement("b", null, "*")), /*#__PURE__*/React.createElement("select", {
     className: "pwd-input",
@@ -7496,7 +7594,7 @@ function MgrSpotCheck({
     className: "pwd-input",
     type: "text",
     autoComplete: "off",
-    placeholder: "\u4F8B\u5982\uFF1ABella \u8A55\u4F30\u5831\u544A\u7FCC\u65E5\u5148\u4EA4\u5BB6\u9577",
+    placeholder: "\u4F8B\u5982\uFF1ABella \u5BB6\u9577 WhatsApp \u6295\u8A34\u63A5\u56DE\u6642\u6F0F\u5497\u727D\u7E69",
     value: note,
     onChange: e => setNote(e.target.value)
   })), /*#__PURE__*/React.createElement("div", {
