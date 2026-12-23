@@ -3564,7 +3564,7 @@ function MgrTuition() {
 // ── 校服收入（2026-11-10 Erica 批）──
 // 一套 $380（校服＋校褸＋名牌），同學費一齊收但分開入數；揀學生 → 尺碼 → 付款方式 → 確認。
 // 金額由系統填，唔計佣金；營運數據計入「G. 其他」。學生名單沿用 tuitionStudents。
-const UNIFORM_SIZES = ['S', 'M', 'L', 'XL', '特大'];
+const UNIFORM_SIZES = ['S', 'M', 'L', 'XL', '3XL'];   // [2026-12-23] 「特大」改稱 3XL，跟貨品標籤一致
 function MgrUniform() {
   const [list, setList] = useState(null);
   const [pays, setPays] = useState([]);
