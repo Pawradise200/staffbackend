@@ -12,7 +12,7 @@ const {
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-15a'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-23a'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
 let PW_KEY = ''; // 店長/老闆解鎖後記住，寫入 action 後端要驗
@@ -858,8 +858,13 @@ function applyKpi(calcResult, score, opts = {}) {
 function hotelForCommission(team) {
   return (team.hotelRevenue || 0) + (team.groomBasic || 0);
 }
+// [2026-12-23 老闆定] 2026 年 12 月聖誕攝影收入記入「其他」,只限該月計入店長業績;其他月份「其他」照舊不計。後端月結要用同一計法。
+const OTHER_COUNTS_MONTHS = ['2026-12'];
+function otherCounts(month) {
+  return OTHER_COUNTS_MONTHS.indexOf(month || '') >= 0;
+}
 function storeRevenueOf(team) {
-  return hotelForCommission(team) + (team.academyRevenue || 0) + (team.groomStar || 0) + (team.pickup || 0);
+  return hotelForCommission(team) + (team.academyRevenue || 0) + (team.groomStar || 0) + (team.pickup || 0) + (otherCounts(team.monthKey) ? team.other || 0 : 0);
 }
 function fullResult(staff, team, overrides = {}) {
   const att = overrides.attendance != null ? overrides.attendance : staff.attendance;
@@ -3414,7 +3419,7 @@ function MgrOps({
     label: "G. \u5176\u4ED6",
     value: team.other,
     onChange: v => set('other', v),
-    note: "\u53EA\u8A18\u9304 \xB7 \u4E0D\u8A08\u5165\u4F63\u91D1"
+    note: otherCounts(team.monthKey) ? '本月包括聖誕攝影 · 計入店長業績 · 不分員工佣金' : '只記錄 · 不計入佣金'
   })), /*#__PURE__*/React.createElement("div", {
     className: "pwd-card pwd-mgr-preview"
   }, /*#__PURE__*/React.createElement("div", {
@@ -3423,7 +3428,7 @@ function MgrOps({
     className: "pwd-mgr-preview-num"
   }, money(storeRev)), /*#__PURE__*/React.createElement("div", {
     className: "pwd-mgr-preview-sub"
-  }, "\u9152\u5E97 + \u5B78\u9662 + \u57FA\u672C\u7F8E\u5BB9 + \u661F\u7D1A\u7F8E\u5BB9 + \u63A5\u9001(\u5957\u7968\u3001\u5176\u4ED6\u9664\u5916)")), /*#__PURE__*/React.createElement("div", {
+  }, otherCounts(team.monthKey) ? '酒店 + 學院 + 基本美容 + 星級美容 + 接送 + 其他(套票除外)' : '酒店 + 學院 + 基本美容 + 星級美容 + 接送(套票、其他除外)')), /*#__PURE__*/React.createElement("div", {
     className: 'pwd-card pwd-mgr-danger' + (team.dogEscape ? ' on' : '')
   }, /*#__PURE__*/React.createElement("div", {
     className: "pwd-mgr-danger-text"
