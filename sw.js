@@ -3,7 +3,7 @@
 //   殼（頁面/JS/圖/字體）＝ cache 先行、背景更新（開 app 即開，改版下次開自動生效）
 //   API（script.google.com）＝ 一律行網絡，唔 cache——佣金/更表/檢查記錄必須係最新
 // ⚠️ 改任何殼檔案（index.html / app.js / 圖）都要令 VERSION 行前一格，唔係員工會食舊 cache
-const VERSION = 'pw-v5-20261223b';   // [2026-12-23] 校服尺碼「特大」改稱 3XL
+const VERSION = 'pw-v5-20261229b';   // [2026-12-29] Marketing KPI：試堂數、終極目標、星期三交素材包
 //   // [2026-12-14] 店長 KPI 加 Google 評價(m7)、m1 25→20、m4 15→10
 const SHELL = [
   './',
