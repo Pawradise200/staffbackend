@@ -12,14 +12,16 @@ const {
 // （7/6 店長「更表儲存唔到」、8/12 導師仲見到酒店業績）。頁腳印住版本＝
 // 有人報問題時第一句問「你頁腳寫住咩版本？」就分辨到係真 bug 定係 cache。
 // ⚠️ 每次 push 前記得改呢個字串，否則印咗都冇用。
-const APP_VERSION = 'v2026-12-23a'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
+const APP_VERSION = 'v2026-12-30a'; // ⚠️ 每次出街都要 bump——Erica 靠登入頁/頁腳呢個號驗證有冇食到新版
 
 // ═══════════ API ═══════════
+let PW_OP = ''; // [2026-12-30 Erica 定] 而家登入嘅同事 ID，後端用嚟寫收入記錄「店舖」同「輸入人」
 let PW_KEY = ''; // 店長/老闆解鎖後記住，寫入 action 後端要驗
 async function pwApi(action, params = {}) {
   const qs = new URLSearchParams();
   qs.set('action', action);
   if (PW_KEY) qs.set('key', PW_KEY);
+  if (PW_OP) qs.set('opId', PW_OP);
   Object.keys(params).forEach(k => {
     if (params[k] !== undefined && params[k] !== null) qs.set(k, params[k]);
   });
@@ -7940,6 +7942,7 @@ function CommissionApp() {
       try {
         const st = JSON.parse(saved);
         if (st.role === 'owner') setTab('owner'); // 老闆冇「我的佣金」tab，唔重設會停喺 pay 空白畫面
+        PW_OP = String(st.id || '');
         setStaff(st);
         loadDashboard(st);
         // 還原管理解鎖：有記住嘅 key 就唔使再入密碼，管理數據背景載
@@ -7961,6 +7964,7 @@ function CommissionApp() {
   //   唔使好似之前咁再多 call 一次 dashboard——慳返一整程 Apps Script 固定開銷。
   function doLogin(res) {
     const st = res.staff;
+    PW_OP = String(st.id || '');
     localStorage.setItem('pw_staff', JSON.stringify(st));
     setStaff(st);
     setTab(st.role === 'owner' ? 'owner' : 'pay');
@@ -7976,6 +7980,7 @@ function CommissionApp() {
       if (staff) localStorage.removeItem(dashCacheKey(staff));
     } catch (e) {}
     localStorage.removeItem('pw_staff');
+    PW_OP = '';
     localStorage.removeItem('pw_mgr_key');
     PW_KEY = '';
     setStaff(null);
